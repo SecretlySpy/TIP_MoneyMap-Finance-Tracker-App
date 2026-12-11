@@ -1,5 +1,8 @@
 # Task 2 Database Milestone Plan
 
+> [!NOTE]
+> **Historical milestone plan (schema v1 / TypeScript era).** The codebase has since migrated to JavaScript (`.js`/`.jsx`) and schema version 9 (10 tables). For current database structure and migrations, see [Project Guidelines/Database Structure.md](../Project%20Guidelines/Database%20Structure.md).
+
 ## Product requirements
 
 ### Problem statement

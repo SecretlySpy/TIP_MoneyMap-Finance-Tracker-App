@@ -55,15 +55,22 @@ function removeFromOnCreate(contents) {
   return contents.replace(pattern, "");
 }
 
-function isSecureScreenEnabled(options) {
+function isSecureScreenEnabled(options, env = process.env) {
   if (options && typeof options.enabled === "boolean") {
     return options.enabled;
   }
-  if (process.env.SECURE_SCREEN_ENABLED !== undefined) {
-    return (
-      process.env.SECURE_SCREEN_ENABLED === "true" ||
-      process.env.SECURE_SCREEN_ENABLED === "1"
-    );
+  if (env && env.SECURE_SCREEN_ENABLED !== undefined && env.SECURE_SCREEN_ENABLED !== "") {
+    const normalized = String(env.SECURE_SCREEN_ENABLED).trim().toLowerCase();
+    if (normalized === "true" || normalized === "1") {
+      return true;
+    }
+    if (normalized === "false" || normalized === "0") {
+      return false;
+    }
+  }
+  const profile = String(env?.EAS_BUILD_PROFILE ?? "").trim().toLowerCase();
+  if (profile === "production" || profile === "preview") {
+    return true;
   }
   return SECURE_SCREEN_ENABLED;
 }

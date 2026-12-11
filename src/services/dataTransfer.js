@@ -28,6 +28,8 @@ export function buildBackup(snapshot) {
         recurringRules: snapshot.recurringRules,
         // Goals are wiped by restoreBackup, so they must round-trip or they are lost.
         goals: snapshot.goals ?? [],
+        ...(snapshot.reconciliation !== undefined ? { reconciliation: snapshot.reconciliation } : {}),
+        ...(snapshot.categoryRules !== undefined ? { categoryRules: snapshot.categoryRules } : {}),
     };
 }
 export function serializeBackup(backup) {
@@ -220,6 +222,19 @@ export function validateBackup(backup) {
             }
         }
     }
+    if (backup.reconciliation !== undefined) {
+        if (backup.reconciliation === null || typeof backup.reconciliation !== "object" || Array.isArray(backup.reconciliation)) {
+            throw new Error("Backup reconciliation must be an object.");
+        }
+        if (backup.reconciliation.accounts !== undefined && (backup.reconciliation.accounts === null || typeof backup.reconciliation.accounts !== "object" || Array.isArray(backup.reconciliation.accounts))) {
+            throw new Error("Backup reconciliation.accounts must be an object.");
+        }
+    }
+    if (backup.categoryRules !== undefined) {
+        if (!Array.isArray(backup.categoryRules)) {
+            throw new Error("Backup categoryRules must be an array.");
+        }
+    }
 }
 export function parseBackup(raw) {
     let parsed;
@@ -260,6 +275,12 @@ export function parseBackup(raw) {
             throw new Error(`Backup ${field} must be an array.`);
         }
     }
+    if (record.reconciliation !== undefined && (record.reconciliation === null || typeof record.reconciliation !== "object" || Array.isArray(record.reconciliation))) {
+        throw new Error("Backup reconciliation must be an object.");
+    }
+    if (record.categoryRules !== undefined && !Array.isArray(record.categoryRules)) {
+        throw new Error("Backup categoryRules must be an array.");
+    }
     const backup = {
         format: BACKUP_FORMAT,
         version: BACKUP_VERSION,
@@ -272,6 +293,8 @@ export function parseBackup(raw) {
         budgets: Array.isArray(record.budgets) ? record.budgets : [],
         recurringRules: Array.isArray(record.recurringRules) ? record.recurringRules : [],
         goals: record.goals,
+        ...(record.reconciliation !== undefined ? { reconciliation: record.reconciliation } : {}),
+        ...(record.categoryRules !== undefined ? { categoryRules: record.categoryRules } : {}),
     };
     validateBackup(backup);
     return backup;

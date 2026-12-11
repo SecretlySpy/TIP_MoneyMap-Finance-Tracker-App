@@ -7,6 +7,7 @@ import { SectionCard } from "../components/SectionCard";
 import { computeAccountBalances, formatMonthChip } from "../domain/services/financeView";
 import { formatMinor, parseWholePesosToMinor } from "../domain/services/money";
 import { calculateDebtPayoffSchedule, computeCashFlowTrends } from "../domain/services/reports";
+import { collectTagFrequencies } from "../domain/services/tags";
 import { useFinanceStore } from "../store/financeStore";
 import { useUiStore } from "../store/uiStore";
 import { useTheme } from "../theme/tokens";
@@ -44,6 +45,11 @@ export function ReportsScreen({ navigation }) {
   const totalNetWorthMinor = useMemo(
     () => accountBalances.filter((a) => !a.isArchived).reduce((sum, a) => sum + a.balanceMinor, 0),
     [accountBalances]
+  );
+
+  const topTags = useMemo(
+    () => collectTagFrequencies(transactions.filter((t) => t.type === "EXPENSE")).slice(0, 6),
+    [transactions]
   );
 
   const debtPrincipalMinor = useMemo(() => {
@@ -362,6 +368,43 @@ export function ReportsScreen({ navigation }) {
               ))
             )}
           </View>
+
+          {topTags.length > 0 ? (
+            <SectionCard padding={theme.spacing.lg} style={{ gap: theme.spacing.sm }}>
+              <Text style={{ color: theme.colors.text, fontFamily: theme.fonts.bold, fontSize: theme.typeScale.body }}>
+                Spending by Tag
+              </Text>
+              <Text style={{ color: theme.colors.sub, fontSize: theme.typeScale.small }}>
+                Top note tags across your recorded expenses
+              </Text>
+              {topTags.map((item) => (
+                <View
+                  key={item.tag}
+                  style={{
+                    alignItems: "center",
+                    borderBottomColor: theme.colors.outline,
+                    borderBottomWidth: theme.spacing.hairline,
+                    flexDirection: "row",
+                    justifyContent: "space-between",
+                    minHeight: 40,
+                    paddingVertical: theme.spacing.xs,
+                  }}
+                >
+                  <View style={{ gap: 2 }}>
+                    <Text style={{ color: theme.colors.primary, fontFamily: theme.fonts.bold, fontSize: theme.typeScale.body }}>
+                      {`#${item.tag}`}
+                    </Text>
+                    <Text style={{ color: theme.colors.sub, fontSize: theme.typeScale.tiny }}>
+                      {item.count === 1 ? "1 expense" : `${item.count} expenses`}
+                    </Text>
+                  </View>
+                  <Text style={{ color: theme.colors.text, fontFamily: theme.fonts.bold, fontSize: theme.typeScale.body }}>
+                    {formatMinor(item.totalMinor, { currencySymbol, showCents: false })}
+                  </Text>
+                </View>
+              ))}
+            </SectionCard>
+          ) : null}
         </View>
       ) : (
         <View style={{ gap: theme.spacing.lg }}>

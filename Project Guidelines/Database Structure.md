@@ -1,13 +1,15 @@
 # Database Structure
 
-Updated: 2026-10-26
-Engine: SQLite via OP-SQLite with SQLCipher; schema version 9
+Updated: 2026-12-12
+Engine: SQLite via OP-SQLite with SQLCipher; schema version 9 (10 tables)
 
 ## Data model
 
 ```mermaid
 erDiagram
   ACCOUNTS ||--o{ TRANSACTIONS : receives
+  ACCOUNTS ||--o{ TRANSACTION_GROUPS : owns
+  TRANSACTION_GROUPS ||--o{ TRANSACTIONS : groups
   ACCOUNTS ||--o{ ACCOUNT_TRANSFERS : sends
   ACCOUNTS ||--o{ ACCOUNT_TRANSFERS : receives
   CATEGORIES ||--o{ TRANSACTIONS : classifies
@@ -27,15 +29,16 @@ erDiagram
 |---|---|---|
 | `accounts` | Local user data; Cash/Card/E-wallet; archived accounts remain referentially valid | Primary key |
 | `categories` | Seeded plus custom; type participates in the transaction/rule foreign key | Unique `(id,type)` |
-| `transactions` | Positive integer minor amount, type/category/account, posted epoch, optional recurring rule, optional scheduled epoch, and optional retry-safe source key (1–256 nonblank characters) | Category, account, date, recurring rule; unique nullable `source_key` |
+| `transactions` | Positive integer minor amount, type/category/account, posted epoch, optional recurring rule, optional scheduled epoch, optional unique nullable `source_key` (1–256 nonblank chars), and optional `split_group_id` referencing `transaction_groups(id)` (`ON UPDATE CASCADE ON DELETE SET NULL`) | Category, account, date, recurring rule, split group; unique nullable `source_key`; unique partial `(recurring_rule_id, scheduled_date_epoch_millis)` |
+| `transaction_groups` | Parent grouping metadata (`id` TEXT PK, optional `title`, `account_id`, `date_epoch_millis`, `created_epoch_millis`) for multi-category split transactions; `account_id` is delete-restricted | Descending `date_epoch_millis` |
 | `account_transfers` | One positive minor-unit movement between two distinct owned accounts; both account references are delete-restricted; optional note and retry-safe source key | From account, to account, descending date; unique nullable `source_key` |
 | `recurring_rules` | Positive amount, frequency, next run, optional icon, 14-day default, monthly anchor | Category, account, active/next run |
 | `budgets` | One positive limit per category/month | Unique `(category_id,month_year)` |
 | `savings_goals` | Positive target, nonnegative current amount, optional deadline, archive flag | Active/deadline |
 | `restore_recovery_snapshot` | One bounded pre-restore backup (`id = 1`) stored inside the encrypted database | Primary key constrained to `1` |
-| `app_metadata` | Local application lifecycle markers: one-time default-data bootstrap, plus optional Student Eats last-live cache (`eats-places-cache-v1`) | Text primary key |
+| `app_metadata` | Local application lifecycle markers: one-time default-data bootstrap (`bootstrap-defaults-v1`), custom/overridden student budget templates (`moneymap.budget_templates.v1`), persisted account reconciliation checkpoints (`moneymap.reconciliation.v1`), auto-categorization keyword rules (`moneymap.category_rules.v1`), and legacy optional cache key (`eats-places-cache-v1`, unused since Google Places moved to in-memory session cache) | Text primary key |
 
-## Schema 5–8 reconciliation
+## Schema 5–9 reconciliation
 
 - Migration 5 adds nullable `transactions.source_key` and its unique index. Existing transactions remain
   valid with `NULL`; SQLite permits multiple nulls while enforcing uniqueness for assigned keys.
@@ -53,17 +56,23 @@ erDiagram
 - Migration 8 adds `account_transfers`. A transfer is one atomic row—not paired income/expense rows—so it
   adjusts account balances while contributing zero to income, expense, category-budget, and net-worth totals.
   New transfers require two active accounts; historical transfers remain valid if an account is archived.
+- Migration 9 adds `transaction_groups` and nullable `transactions.split_group_id` (plus index
+  `idx_transactions_split_group_id`) to represent multi-category split transactions without altering
+  individual category-spend accounting. During upgrade, provable legacy split rows matching `:split:\d+`
+  source keys or `(Split X/Y)` note suffixes are grouped non-destructively while ambiguous or orphaned rows
+  are left untouched.
 - Import parsing retains the source account label. Resolution and all account/transaction inserts occur in
   one database transaction. A committed import whose UI refresh fails reports a distinct uncertain-display
   result; retrying the same source keys reconciles rather than double-posting.
-- Recurring catch-up de-duplication remains an application invariant for each rule and scheduled timestamp;
-  it is not a separate database unique index.
-- JSON backup version 3 includes transfers and validates identities, account references, dates, amounts, and
-  unique source keys before replacement. Version 2 remains readable and normalizes to an empty transfer list.
-  Transaction CSV remains transaction-only by design.
-- Optional Student Eats live results may be stored under `app_metadata` key `eats-places-cache-v1`. This is
-  not a schema version bump. The bundled campus catalog does not depend on that row. Local reset deletes it
-  with the database.
+- Recurring catch-up de-duplication is enforced both in application planning and by the partial unique index
+  `idx_transactions_recurring_scheduled` on `(recurring_rule_id, scheduled_date_epoch_millis)`.
+- JSON backup version 3 includes `transfers` and `transactionGroups`, validating identities, account/group
+  references, dates, amounts, and unique source keys before replacement. Version 2 remains readable and
+  normalizes omitted transfers/groups to empty arrays. Transaction CSV remains transaction-only by design.
+- Student budget template overrides and custom templates are stored under `app_metadata` key
+  `moneymap.budget_templates.v1` (with SecureStore fallback). Live Google Places results for Student Eats
+  are cached strictly in memory (10-minute TTL) and are not persisted to `app_metadata` to comply with
+  Google Maps Platform Terms of Service. Local reset deletes `app_metadata` with the database.
 
 ## Whole-peso presentation, exact storage
 
@@ -94,7 +103,7 @@ cross-device sync; at-rest encryption on the native target still needs device ve
 - Foreign keys, `STRICT` tables, WAL, `synchronous=FULL`, and `foreign_key_check` protect local integrity.
 - There is no remote database. Import files and exports are user-selected local/share artifacts.
 
-Schema 5–8 upgrades are forward, additive migrations. There is no automated downgrade path; rolling back to
-an older app build after migration is unsafe because that build does not understand the v8 contract. Native
+Schema 5–9 upgrades are forward, additive migrations. There is no automated downgrade path; rolling back to
+an older app build after migration is unsafe because that build does not understand the v9 contract. Native
 device migration, SQLCipher open/reopen, restore/undo, and backup round-trip acceptance remain **UNVERIFIED**
 until exercised in a development build on supported Android hardware or an emulator.

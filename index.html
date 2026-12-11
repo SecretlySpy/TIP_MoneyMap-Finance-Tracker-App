@@ -691,10 +691,10 @@
       <ul class="stack" aria-label="Stack">
         <li>React Native 0.81</li>
         <li>Expo ~54</li>
-        <li>OP-SQLite / SQLCipher</li>
+        <li>OP-SQLite / SQLCipher v9</li>
         <li>Zustand</li>
         <li>NativeWind 4</li>
-        <li>Jest · 154 tests</li>
+        <li>Jest · 500 tests</li>
       </ul>
       <div class="masthead-actions">
         <a class="btn btn--primary" href="#setup">Start setup</a>
@@ -727,8 +727,10 @@
       </div>
       <p>
         <strong>MoneyMap</strong> is a student-focused finance tracker that keeps ledgers on-device.
-        Data lives in an encrypted SQLCipher database. Finance tips work offline; optional Gemini advice
-        requires consent, and Student Eats searches public place services around the fixed TIP QC origin.
+        Data lives in an encrypted SQLCipher database (schema v9, 10 tables). Core calculations and the
+        monthly Smart Tips budget overview work 100% offline; optional <strong>Online Personalization</strong>
+        (off by default, consent-gated) connects via a stateless Cloud Run proxy protected by Firebase App Check
+        for Gemini recommendations and live Google Places / Google Maps Student Eats discovery.
       </p>
       <div class="table-wrap">
         <table>
@@ -737,16 +739,12 @@
             <tr><th scope="col">Area</th><th scope="col">State</th></tr>
           </thead>
           <tbody>
-            <tr><td>Tasks 1–9 core product</td><td>Done</td></tr>
-            <tr><td>Task 10 recurring catch-up</td><td>Done</td></tr>
-            <tr><td>Task 11 bill reminders (local notifications)</td><td>Done</td></tr>
-            <tr><td>Task 12 CSV export + backup</td><td>Done</td></tr>
-            <tr><td>Task 13 CSV + Excel import</td><td>Done</td></tr>
-            <tr><td>Task 14 app lock (PIN + biometrics)</td><td>Done</td></tr>
-            <tr><td>Task 15 Smart Tips offline rules</td><td>Done</td></tr>
-            <tr><td>Task 16 Smart Tips online Gemini (opt-in)</td><td>Done</td></tr>
-            <tr><td>Task 17 polish</td><td>Done</td></tr>
-            <tr><td>Task 18 release prep docs</td><td>Done (EAS <code>projectId</code> placeholder until <code>eas init</code>)</td></tr>
+            <tr><td>Tasks 1–13 core product, recurring, reminders, export/backup v3, CSV/XLSX import</td><td>Done</td></tr>
+            <tr><td>Task 14 app lock (PIN + biometrics + recovery)</td><td>Implemented (enrolled-device recovery release-gated)</td></tr>
+            <tr><td>Task 15–16 Smart Tips &amp; Cloud Run AI proxy (opt-in)</td><td>Done in code (requires Firebase App Check registration + Cloud Run deploy for live calls)</td></tr>
+            <tr><td>Student Eats Near Me (Google Maps + Places + grounded Gemini)</td><td>Done in code (10-min in-memory cache; TIP QC fallback if location denied)</td></tr>
+            <tr><td>Roadmap features (Transfers, Splits v9, Reconciliation, Rollover/Templates, Recurring Review, Reports)</td><td>Implemented in code (live Figma parity &amp; physical-device acceptance remain open)</td></tr>
+            <tr><td>Task 17–18 polish &amp; release prep docs</td><td>Done (EAS <code>projectId</code> placeholder until <code>eas init</code>)</td></tr>
           </tbody>
         </table>
       </div>
@@ -853,9 +851,10 @@
             <rect x="55" y="334" width="110" height="32" rx="16" fill="#3DBF9A"/>
             <text x="110" y="354" text-anchor="middle" font-family="Inter,sans-serif" font-size="11" font-weight="600" fill="#0F1413">Add entry</text>
             <rect x="24" y="390" width="172" height="28" rx="10" fill="#FFFFFF" stroke="#D5DED9"/>
-            <text x="48" y="408" font-family="Inter,sans-serif" font-size="9" fill="#4A5552">Home</text>
-            <text x="100" y="408" font-family="Inter,sans-serif" font-size="9" font-weight="700" fill="#0F6E5C">History</text>
-            <text x="155" y="408" font-family="Inter,sans-serif" font-size="9" fill="#4A5552">More</text>
+            <text x="34" y="408" font-family="Inter,sans-serif" font-size="8.5" fill="#4A5552">Home</text>
+            <text x="72" y="408" font-family="Inter,sans-serif" font-size="8.5" font-weight="700" fill="#0F6E5C">History</text>
+            <text x="115" y="408" font-family="Inter,sans-serif" font-size="8.5" fill="#4A5552">Budgets</text>
+            <text x="158" y="408" font-family="Inter,sans-serif" font-size="8.5" fill="#4A5552">Settings</text>
           </svg>
           <figcaption>History · empty state</figcaption>
         </figure>
@@ -874,8 +873,8 @@
             <text x="36" y="138" font-family="Inter,sans-serif" font-size="9" fill="#4A5552">PIN · biometrics</text>
             <text x="168" y="130" font-family="Inter,sans-serif" font-size="14" fill="#0F6E5C">›</text>
             <rect x="24" y="164" width="172" height="88" rx="10" fill="#FFFFFF" stroke="#3DBF9A" stroke-width="1.5"/>
-            <text x="36" y="188" font-family="Inter,sans-serif" font-size="11" font-weight="600" fill="#0F1413">Smart Tips</text>
-            <text x="36" y="204" font-family="Inter,sans-serif" font-size="9" fill="#4A5552">Offline rules · optional AI</text>
+            <text x="36" y="188" font-family="Inter,sans-serif" font-size="10.5" font-weight="600" fill="#0F1413">Online Personalization</text>
+            <text x="36" y="204" font-family="Inter,sans-serif" font-size="9" fill="#4A5552">Smart Tips · Student Eats</text>
             <rect x="150" y="178" width="34" height="20" rx="10" fill="#D5DED9"/>
             <circle cx="160" cy="188" r="8" fill="#FFFFFF"/>
             <text x="36" y="228" font-family="Inter,sans-serif" font-size="8.5" fill="#4A5552">Default off. Consent before</text>
@@ -965,12 +964,13 @@ setx ANDROID_HOME "%LOCALAPPDATA%\Android\Sdk"
 cd TIP_MoneyMap-Finance-Tracker-App
 npm ci
 copy .env.example .env
-<span class="c"># Optional: set GEMINI_API_KEY for online Smart Tips</span></pre></div>
+<span class="c"># Optional: set EXPO_PUBLIC_MONEYMAP_AI_URL and EXPO_PUBLIC_GOOGLE_MAPS_API_KEY (never put GEMINI_API_KEY in mobile .env)</span></pre></div>
 
           <h3>5. Emulator + run</h3>
-          <div class="code"><pre><span class="c"># Start AVD from Device Manager, or:</span>
-emulator -avd MoneyMap_VSCode_API_35
-npm run android</pre></div>
+          <div class="code"><pre><span class="c"># Check SDK/JDK detection, start AVD, then build/launch:</span>
+npm run android:check
+npm run emulator:start
+npm run android           <span class="c"># or npm run android:preserve to keep local data</span></pre></div>
           <p>Optional: VS Code task <strong>MoneyMap: Run on Android emulator</strong> (<code>Ctrl+Shift+B</code>) if the React Native Tools extension is installed.</p>
         </div>
 
@@ -1065,7 +1065,7 @@ npm run android</pre></div>
 
       <div class="note note--tip">
         <span class="note__label">.env</span>
-        <code>GEMINI_API_KEY</code> is optional and only used for online Smart Tips. The SQLCipher key is generated on-device and stored in SecureStore — never placed in <code>.env</code>.
+        Configure <code>EXPO_PUBLIC_MONEYMAP_AI_URL</code> and <code>EXPO_PUBLIC_GOOGLE_MAPS_API_KEY</code> for optional Online Personalization and Google Maps tiles. Never place <code>GEMINI_API_KEY</code> in mobile <code>.env</code> or EAS extras (it belongs only in Google Secret Manager on Cloud Run). The SQLCipher key is generated on-device and stored in SecureStore.
       </div>
     </section>
 
@@ -1077,8 +1077,9 @@ npm run android</pre></div>
       </div>
 
       <h3>Launch</h3>
-      <div class="code"><pre>npm start          <span class="c"># Metro + dev client</span>
-npm run android    <span class="c"># build/install/launch on device or emulator</span></pre></div>
+      <div class="code"><pre>npm run android:check     <span class="c"># preflight SDK, JDK 17-21, and Expo CLI</span>
+npm start                 <span class="c"># Metro + dev client</span>
+npm run android           <span class="c"># clean-state build/install/launch (use android:preserve to keep data)</span></pre></div>
 
       <h3 id="quick-verify">Quick verify checklist</h3>
       <ul class="checklist">
@@ -1086,7 +1087,7 @@ npm run android    <span class="c"># build/install/launch on device or emulator<
           <span class="box" aria-hidden="true"></span>
           <div>
             <strong>Unit tests</strong> — <code>npm test</code><br>
-            Expect <strong>154 tests</strong> across 26 suites under <code>__tests__/</code> (all green at the 2026-09-27 reconciliation).
+            Expect <strong>500 tests</strong> across 68 suites under <code>__tests__/</code> (verified 2026-10-29), plus 15 proxy tests via <code>cd backend/moneymap-ai &amp;&amp; npm test</code>.
           </div>
         </li>
         <li>
@@ -1141,31 +1142,33 @@ npx expo export --platform android --clear</pre></div>
         </p>
       </div>
 
-      <div class="flow" role="img" aria-label="Network boundary: only smartTipsClient may call HTTPS">
+      <div class="flow" role="img" aria-label="Network boundary: only src/remote modules may call HTTPS through Cloud Run proxy with Firebase App Check">
         <div class="flow__node">App</div>
         <span class="flow__arrow" aria-hidden="true">↛</span>
-        <div class="flow__node">fetch</div>
+        <div class="flow__node">direct keys</div>
         <span class="flow__arrow" aria-hidden="true">·</span>
-        <div class="flow__node flow__node--net">smartTipsClient only</div>
+        <div class="flow__node flow__node--net">src/remote/* + App Check</div>
         <span class="flow__arrow" aria-hidden="true">→</span>
-        <div class="flow__node">HTTPS / Gemini</div>
+        <div class="flow__node">Cloud Run Proxy → Gemini / Places</div>
         <p class="flow-note">
-          Only <code>src/remote/smartTipsClient.js</code> may call <code>fetch</code>. Opt-in + consent; anonymized summary only.
+          Outbound HTTPS is isolated to <code>src/remote/*</code> (<code>aiProxyClient</code>, <code>firebaseAppCheck</code>, <code>smartTipsClient</code>, <code>placesClient</code>, <code>eatsTipsClient</code>). Opt-in + consent; whole-peso anonymized summaries only.
         </p>
       </div>
 
       <div class="code" aria-label="ASCII architecture diagram">
-        <pre>┌─────────────┐    ┌──────────────┐    ┌────────────┐    ┌───────────┐
-│   Screens   │───▶│ Zustand      │───▶│ Repository │───▶│ SQLCipher │
-│  (tabs UI)  │    │ financeStore │    │   layer    │    │ OP-SQLite │
-└─────────────┘    └──────────────┘    └────────────┘    └───────────┘
+        <pre>┌─────────────┐    ┌──────────────┐    ┌────────────┐    ┌──────────────┐
+│   Screens   │───▶│ Zustand      │───▶│ Repository │───▶│ SQLCipher v9 │
+│  (4 tabs)   │    │ financeStore │    │   layer    │    │  OP-SQLite   │
+└─────────────┘    └──────────────┘    └────────────┘    └──────────────┘
        │                                                        ▲
        │              SecureStore (DB key) ─────────────────────┘
        │
-       └── Smart Tips (opt-in)
-              ├── offline: deriveSmartTips (local rules)
-              └── online:  smartTipsClient ──HTTPS──▶ Gemini
-                           (period, totals, ratios only)</pre>
+       └── Online Personalization (default off, consent-gated)
+              ├── local overview: deriveSmartTips (offline budget totals)
+              └── src/remote/* + Firebase App Check ──HTTPS──▶ Cloud Run Proxy
+                     ├── /v1/smart-tips   ──▶ Gemini (whole-peso v2 summary)
+                     ├── /v1/places-nearby ──▶ Google Places API (New)
+                     └── /v1/eats-tips    ──▶ Gemini (verified places only)</pre>
       </div>
     </section>
 
@@ -1256,19 +1259,19 @@ eas init
         <span class="step-num" aria-hidden="true">08</span>
         <h2 class="section-title" id="privacy-title">Privacy &amp; release</h2>
       </div>
-      <h3>Smart Tips privacy</h3>
+      <h3>Online Personalization privacy</h3>
       <ul>
-        <li>Default <strong>off</strong>. First enable shows a consent sheet.</li>
-        <li>Offline: <code>deriveSmartTips</code> from local budgets and transactions.</li>
-        <li>Online: anonymized summary only (period, totals, category ratios, currency) to Gemini.</li>
-        <li>Never sent: raw transactions, notes, account names or IDs.</li>
+        <li>Default <strong>off</strong>. First enable requires explicit consent in Settings.</li>
+        <li>Offline: core ledger, budgets, transfers, splits, goals, reports, and monthly allowance overview stay 100% on-device.</li>
+        <li>Online: anonymized whole-peso summaries (<code>PHP_WHOLE_PESOS_V2</code>) to Gemini and live nearby search to Google Places via the stateless Cloud Run proxy with Firebase App Check.</li>
+        <li>Never sent to AI: raw transactions, notes, account names/IDs, or precise GPS coordinates.</li>
       </ul>
       <h3>Release</h3>
       <ul>
         <li>Package: <code>com.moneymap.financetracker</code></li>
-        <li>Version: <strong>0.1.0</strong> (Tasks 1–18 complete)</li>
+        <li>Version: <strong>0.1.0</strong> (code implemented; physical-device &amp; Figma release gates remain open)</li>
         <li>Android automatic backup disabled (encrypted DB without Keystore key is unreadable)</li>
-        <li>Store credentials and Gemini keys in EAS Secrets — never commit <code>.env</code></li>
+        <li>Keep <code>GEMINI_API_KEY</code> exclusively in Google Secret Manager on Cloud Run — never put it in <code>.env</code> or EAS Secrets. Enable <code>SECURE_SCREEN_ENABLED=true</code> for production builds.</li>
       </ul>
       <div class="note note--accent">
         <span class="note__label">Before store upload</span>

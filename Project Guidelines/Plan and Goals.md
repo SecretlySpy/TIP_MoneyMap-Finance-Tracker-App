@@ -100,28 +100,32 @@ Architecture rules:
 | ID | Goal | Acceptance target | Evidence owner/status |
 | --- | --- | --- | --- |
 | G-01 | Release confidence before store publication | 100% of P0 native scenarios pass on one supported physical Android phone and one tablet/emulator; no required gate marked unverified | Unassigned; open |
-| G-02 | Transfer integrity | Same source key produces exactly one effect; conflicting reuse fails; same-account/invalid references fail; aggregate account balances conserve net worth; transfers contribute **0** to income/expense/budget totals | Coding; backend implemented, UI gated |
-| G-03 | Backup recovery | New backup v3 round-trips transfers; legacy v2 restores as `transfers: []`; corrupt/duplicate/dangling transfer input replaces **0** existing rows | Coding; automated evidence passes, native restore open |
+| G-02 | Transfer integrity | Same source key produces exactly one effect; conflicting reuse fails; same-account/invalid references fail; aggregate account balances conserve net worth; transfers contribute **0** to income/expense/budget totals | Coding; backend & UI implemented (`transferUiFlows.test.jsx`); Figma parity & native device open |
+| G-03 | Backup recovery | New backup v3 round-trips transfers and `transactionGroups`; legacy v2 restores with empty transfers/groups; corrupt/duplicate/dangling input replaces **0** existing rows | Coding; automated evidence passes, native restore open |
 | G-04 | Transaction isolation | 100% of unrelated operations wait behind an open transaction; injected failures leave no partial rows | Coding; queue and rollback regressions pass |
-| G-05 | Rollover correctness | Exact carry-forward across 24 simulated months, including negative carry and reset; no Safe-to-Spend/goal double count | Product/design/coding; planned |
-| G-06 | First useful semester plan | A target student creates or applies a semester plan in ≤3 minutes in moderated usability testing; no hidden cloud/account prerequisite | Product/design; planned |
-| G-07 | Recurring candidate quality | On a labeled fixture: precision ≥90%, recall ≥80%, and 0 automatic ledger mutations | Data/product; planned |
-| G-08 | Local performance | With 10,000 transactions, primary dashboard/report queries p95 <50 ms; serialized writer p99 <5,000 ms; 0 integrity errors | Coding/QA; 2026-10-07 desktop run: 7.66 ms / 4,146.24 ms / 0 errors; native open |
+| G-05 | Rollover correctness | Exact carry-forward across 24 simulated months, including negative carry and reset; no Safe-to-Spend/goal double count | Coding; `rollover.js` + `BudgetsScreen` UI implemented (`roadmapServices.test.js`, `powerToolsUiFlows.test.jsx`); native acceptance open |
+| G-06 | First useful semester plan | A target student creates or applies a semester plan in ≤3 minutes in moderated usability testing; no hidden cloud/account prerequisite | Coding/Product; `BudgetTemplateModal` + presets implemented (`budgetTemplates.test.js`); moderated student usability study open |
+| G-07 | Recurring candidate quality | On a labeled fixture: precision ≥90%, recall ≥80%, and 0 automatic ledger mutations | Coding/Data; `recurringDetection.js` + `RecurringScreen` review queue implemented (`roadmapServices.test.js`); labeled benchmark evaluation open |
+| G-08 | Local performance | With 10,000 transactions, primary dashboard/report queries p95 <50 ms; serialized writer p99 <5,000 ms; 0 integrity errors | Coding/QA; 2026-10-07 desktop runs: 7.66 ms / 4,146.24 ms (pre-UI slice) and 15.60 ms / 2,618.90 ms (post-UI slice), 0 errors; native open |
 | G-09 | Dependency risk | Before release: 0 unresolved critical advisories; every high advisory fixed, removed, constrained with evidence, or explicitly accepted by an owner with expiry | Partial: 0 critical after `shell-quote@1.12.0`; 32 high and 21 moderate remain |
 | G-10 | Hosted-backend decision gate | Consider sync only if ≥30% of at least 50 target users rank sync/collaboration/recovery top-three **and** a provider demonstrates ≥80% coverage of target Philippine institutions/e-wallets | Product owner; not met |
 
 ### Delivery sequence
 
 1. **P0 — release/security evidence:** stabilize full regression; execute physical-device SQLCipher, PIN/recovery,
-   reset interruption, notifications, file import/restore, accessibility, and tablet checks; disposition advisories.
-2. **P1A — ledger trust backend:** schema v8 transfers, repository/store actions, balance read model, backup v3,
-   legacy restore, delete guards, and transaction isolation. Implemented locally; native migration remains open.
-3. **P1B — transfer/reconciliation UI:** generate/review the Figma artifact from the UI interlock prompt, then
-   implement only approved states and run phone/tablet/accessibility acceptance.
-4. **P1C — student planning:** rollover/copy-last-month/semester templates, then local recurring-charge review.
-5. **P2 — power tools:** splits, tags, previewable local rules, reports, and student debt scenarios.
-6. **P3 — evidence-gated services:** decide whether a stateless Gemini proxy, remote backup, sync, collaboration,
-   or Philippine account aggregation is justified. Do not create a remote source of truth by default.
+   reset interruption, notifications, file import/restore, accessibility, and tablet checks; disposition advisories;
+   enable `FLAG_SECURE` for release builds (`withAndroidSecureScreen.js`). **Status: Open.**
+2. **P1A — ledger trust backend:** schema v8 transfers (plus schema v9 split `transaction_groups`), repository/store
+   actions, balance read model, backup v3, legacy restore, delete guards, and transaction isolation. **Status: Implemented locally; native migration open.**
+3. **P1B — transfer/reconciliation UI:** Entry/History/Detail/Edit transfer UI and `ManageAccountsScreen`
+   reconciliation sheet. **Status: Implemented in code (note: reconciliation cleared state is session-only, not yet persisted); Figma parity & physical-device acceptance open.**
+4. **P1C — student planning:** rollover/copy-last-month/semester templates (`BudgetsScreen`, `BudgetTemplateModal`) and
+   local recurring-charge review queue (`RecurringScreen`). **Status: Implemented in code; usability & benchmark validation open.**
+5. **P2 — power tools:** splits (schema v9 + `SplitItemEditor`), reports & student debt planner (`ReportsScreen`),
+   `#tag` extraction (`EntryScreen`), and previewable local rules (`rules.js`). **Status: Splits and Reports implemented end-to-end; tag filtering in History and UI wiring for `rules.js` remain pending.**
+6. **P3 — evidence-gated services:** stateless Cloud Run AI/Places proxy (`backend/moneymap-ai` + Firebase App Check)
+   is implemented for opt-in Smart Tips and Student Eats without creating a remote financial ledger. Cloud ledger
+   sync, collaboration, and Philippine bank aggregation remain **not authorized** until G-10 is met.
 
 ### Scope guardrails
 

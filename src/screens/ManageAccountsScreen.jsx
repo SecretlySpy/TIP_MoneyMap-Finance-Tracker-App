@@ -32,6 +32,9 @@ export function ManageAccountsScreen({ navigation }) {
   const transactions = useFinanceStore((state) => state.transactions);
   const transfers = useFinanceStore((state) => state.transfers);
   const addTransaction = useFinanceStore((state) => state.addTransaction);
+  const reconciliationState = useFinanceStore((state) => state.reconciliationState);
+  const setAccountClearedKeys = useFinanceStore((state) => state.setAccountClearedKeys);
+  const markAccountReconciled = useFinanceStore((state) => state.markAccountReconciled);
 
   const [renameId, setRenameId] = useState(null);
   const [balanceId, setBalanceId] = useState(null);
@@ -43,7 +46,18 @@ export function ManageAccountsScreen({ navigation }) {
   const [statementBalanceInput, setStatementBalanceInput] = useState("");
   const [statementDate, setStatementDate] = useState(() => new Date().toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }));
   const [clearedTxIds, setClearedTxIds] = useState(new Set());
-  const [lastReconciled, setLastReconciled] = useState({});
+  const [localLastReconciled, setLocalLastReconciled] = useState({});
+
+  const lastReconciled = useMemo(() => {
+    const merged = { ...localLastReconciled };
+    const persistedAccounts = reconciliationState?.accounts ?? {};
+    for (const [accountKey, entry] of Object.entries(persistedAccounts)) {
+      if (entry?.lastReconciledEpochMillis) {
+        merged[Number(accountKey)] = new Date(entry.lastReconciledEpochMillis).toISOString();
+      }
+    }
+    return merged;
+  }, [localLastReconciled, reconciliationState]);
 
   const active = accounts.filter((account) => !account.isArchived);
   const archived = accounts.filter((account) => account.isArchived);
@@ -98,6 +112,9 @@ export function ManageAccountsScreen({ navigation }) {
       const next = new Set(prev);
       if (next.has(key)) next.delete(key);
       else next.add(key);
+      if (selectedDetailAccountId !== null && typeof setAccountClearedKeys === "function") {
+        void setAccountClearedKeys(selectedDetailAccountId, Array.from(next)).catch(() => {});
+      }
       return next;
     });
   };
@@ -106,16 +123,13 @@ export function ManageAccountsScreen({ navigation }) {
     if (!selectedDetailAccount || diffMinor === 0 || busy) return;
     setBusy(true);
     try {
-      const adjTx = await addTransaction({
+      await addTransaction({
         accountId: selectedDetailAccount.id,
         amountMinor: Math.abs(diffMinor),
         type: diffMinor > 0 ? "EXPENSE" : "INCOME",
         note: "Reconciliation adjustment",
         dateEpochMillis: Date.now(),
       });
-      if (adjTx?.id) {
-        setClearedTxIds((prev) => new Set(prev).add(`tx:${adjTx.id}`));
-      }
       Alert.alert(
         "Adjustment Created",
         `Created explicit ${formatMinor(Math.abs(diffMinor), { currencySymbol })} adjustment transaction. Ledger is balanced.`
@@ -130,16 +144,22 @@ export function ManageAccountsScreen({ navigation }) {
   const openDetailSheet = (account) => {
     setSelectedDetailAccountId(account.id);
     setStatementBalanceInput("");
-    const initialCleared = new Set();
+    const validKeys = new Set();
     for (const tx of transactions) {
-      if (tx.accountId === account.id) initialCleared.add(`tx:${tx.id}`);
+      if (tx.accountId === account.id) validKeys.add(`tx:${tx.id}`);
     }
     for (const tr of transfers) {
       if (tr.fromAccountId === account.id || tr.toAccountId === account.id) {
-        initialCleared.add(`tr:${tr.id}`);
+        validKeys.add(`tr:${tr.id}`);
       }
     }
-    setClearedTxIds(initialCleared);
+    const persisted = reconciliationState?.accounts?.[String(account.id)];
+    if (persisted && Array.isArray(persisted.clearedKeys)) {
+      const pruned = persisted.clearedKeys.filter((k) => validKeys.has(k));
+      setClearedTxIds(new Set(pruned));
+    } else {
+      setClearedTxIds(validKeys);
+    }
   };
 
   const parsedStatementMinor = useMemo(() => {
@@ -273,6 +293,9 @@ export function ManageAccountsScreen({ navigation }) {
                 </Text>
                 <Text style={{ color: theme.colors.sub, fontFamily: theme.fonts.regular, fontSize: theme.typeScale.small }}>
                   Starting balance {formatMinor(account.startingBalanceMinor, { currencySymbol })}
+                  {lastReconciled[account.id]
+                    ? ` · Reconciled ${new Date(lastReconciled[account.id]).toLocaleDateString("en-US", { month: "short", day: "numeric" })}`
+                    : ""}
                 </Text>
               </View>
               <View style={{ flexDirection: "row", flexWrap: "wrap", gap: theme.spacing.md }}>
@@ -660,7 +683,16 @@ export function ManageAccountsScreen({ navigation }) {
                 <PrimaryButton
                   accessibilityLabel="Finish & Save Reconciliation"
                   onPress={() => {
-                    setLastReconciled((prev) => ({ ...prev, [selectedDetailAccount.id]: new Date().toISOString() }));
+                    const nowMillis = Date.now();
+                    const resolvedStatementMinor = parsedStatementMinor !== null ? parsedStatementMinor : workingBalanceMinor;
+                    setLocalLastReconciled((prev) => ({ ...prev, [selectedDetailAccount.id]: new Date(nowMillis).toISOString() }));
+                    if (typeof markAccountReconciled === "function") {
+                      void markAccountReconciled(selectedDetailAccount.id, {
+                        clearedKeys: Array.from(clearedTxIds),
+                        statementMinor: resolvedStatementMinor,
+                        reconciledAtEpochMillis: nowMillis,
+                      }).catch(() => {});
+                    }
                     setSelectedDetailAccountId(null);
                     Alert.alert("Reconciled", `${selectedDetailAccount.name} balance successfully reconciled.`);
                   }}

@@ -1,6 +1,8 @@
 import * as SecureStore from "expo-secure-store";
+export const BUDGET_CYCLES = ["MONTHLY", "SEMIMONTHLY", "WEEKLY"];
 export const DEFAULT_PREFERENCES = {
     appLockEnabled: false,
+    budgetCycle: "MONTHLY",
     currencySymbol: "₱",
     remindersEnabled: true,
     // Spec default OFF — user must opt in.
@@ -15,6 +17,9 @@ export const SPLASH_SEEN_KEY = "moneymap.splash.seen.v1";
 function isThemePreference(value) {
     return value === "system" || value === "light" || value === "dark";
 }
+function isBudgetCycle(value) {
+    return value === "MONTHLY" || value === "SEMIMONTHLY" || value === "WEEKLY";
+}
 export function normalizePreferences(raw) {
     if (raw === null || typeof raw !== "object") {
         return DEFAULT_PREFERENCES;
@@ -28,6 +33,9 @@ export function normalizePreferences(raw) {
         : record.smartTipsConsentAccepted === true;
     return {
         appLockEnabled: record.appLockEnabled === true,
+        budgetCycle: isBudgetCycle(record.budgetCycle)
+            ? record.budgetCycle
+            : DEFAULT_PREFERENCES.budgetCycle,
         currencySymbol: typeof record.currencySymbol === "string" && record.currencySymbol.trim().length > 0
             ? record.currencySymbol.trim().slice(0, 4)
             : DEFAULT_PREFERENCES.currencySymbol,

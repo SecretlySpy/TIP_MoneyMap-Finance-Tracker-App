@@ -7,7 +7,8 @@ import { MonthChip } from "../components/MonthChip";
 import { ScreenContainer } from "../components/ScreenContainer";
 import { SectionCard } from "../components/SectionCard";
 import { TransactionRow } from "../components/TransactionRow";
-import { groupHistory } from "../domain/services/financeView";
+import { groupHistory, transactionInMonth } from "../domain/services/financeView";
+import { collectTagFrequencies, extractTags } from "../domain/services/tags";
 import { mapsFromState, useFinanceStore } from "../store/financeStore";
 import { useUiStore } from "../store/uiStore";
 import { useTheme } from "../theme/tokens";
@@ -46,7 +47,7 @@ export function HistoryBody({
         actionLabel={isFiltered ? "Clear filters" : "+ Add your first transaction"}
         emoji="🧾"
         message={isFiltered
-          ? "No transactions match the selected category and account."
+          ? "No transactions match the selected filters."
           : "Transactions you log will show up here.\nStart by adding your first one."}
         onAction={isFiltered ? onClearFilters : onAdd}
         title={isFiltered ? "No matching transactions" : "No transactions yet"}
@@ -98,6 +99,7 @@ export function HistoryScreen({ navigation }) {
   const [isSearchOpen, setIsSearchOpen] = useState(false);
   const [categoryFilter, setCategoryFilter] = useState(null);
   const [accountFilter, setAccountFilter] = useState(null);
+  const [tagFilter, setTagFilter] = useState(null);
   const [openFilter, setOpenFilter] = useState(null);
 
   const { accountsById, categoriesById } = useMemo(
@@ -138,6 +140,20 @@ export function HistoryScreen({ navigation }) {
       }
     }
 
+    const tagMatchingGroupIds = new Set();
+    if (tagFilter !== null) {
+      for (const group of transactionGroups ?? []) {
+        if (extractTags(group?.title || "").includes(tagFilter)) {
+          tagMatchingGroupIds.add(group.id);
+        }
+      }
+      for (const t of transactions) {
+        if (t.splitGroupId && extractTags(t.note || "").includes(tagFilter)) {
+          tagMatchingGroupIds.add(t.splitGroupId);
+        }
+      }
+    }
+
     return transactions.filter((transaction) => {
       if (q.length > 0) {
         const noteText = (transaction.note ?? "").toLowerCase();
@@ -161,9 +177,16 @@ export function HistoryScreen({ navigation }) {
           return false;
         }
       }
+      if (tagFilter !== null) {
+        const matchesDirectly = extractTags(transaction.note || "").includes(tagFilter);
+        const matchesGroup = transaction.splitGroupId && tagMatchingGroupIds.has(transaction.splitGroupId);
+        if (!matchesDirectly && !matchesGroup) {
+          return false;
+        }
+      }
       return true;
     });
-  }, [transactions, searchQuery, categoryFilter, accountFilter, categoriesById, accountsById, transactionGroups]);
+  }, [transactions, searchQuery, categoryFilter, accountFilter, tagFilter, categoriesById, accountsById, transactionGroups]);
 
   const filteredTransfers = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -173,6 +196,11 @@ export function HistoryScreen({ navigation }) {
       }
       if (accountFilter !== null) {
         if (transfer.fromAccountId !== accountFilter && transfer.toAccountId !== accountFilter) {
+          return false;
+        }
+      }
+      if (tagFilter !== null) {
+        if (!extractTags(transfer.note || "").includes(tagFilter)) {
           return false;
         }
       }
@@ -186,7 +214,16 @@ export function HistoryScreen({ navigation }) {
       }
       return true;
     });
-  }, [transfers, searchQuery, categoryFilter, accountFilter, accountsById]);
+  }, [transfers, searchQuery, categoryFilter, accountFilter, tagFilter, accountsById]);
+
+  const monthTags = useMemo(() => {
+    const scopedTxs = transactions.filter((t) => transactionInMonth(t, selectedMonthYear));
+    const scopedTransfers = transfers.filter((tr) => transactionInMonth(tr, selectedMonthYear));
+    const scopedGroups = (transactionGroups ?? [])
+      .filter((g) => transactionInMonth(g, selectedMonthYear))
+      .map((g) => ({ note: g.title || "", amountMinor: 0 }));
+    return collectTagFrequencies([...scopedTxs, ...scopedTransfers, ...scopedGroups]).slice(0, 8);
+  }, [transactions, transfers, transactionGroups, selectedMonthYear]);
 
   const groups = useMemo(
     () => groupHistory(filteredTransactions, categoriesById, accountsById, selectedMonthYear, undefined, filteredTransfers, transactionGroups),
@@ -211,6 +248,7 @@ export function HistoryScreen({ navigation }) {
   const clearFilters = () => {
     setCategoryFilter(null);
     setAccountFilter(null);
+    setTagFilter(null);
     setOpenFilter(null);
   };
 
@@ -219,7 +257,7 @@ export function HistoryScreen({ navigation }) {
   };
 
   const selectedAccount = accountsById.get(accountFilter);
-  const isFiltered = categoryFilter !== null || accountFilter !== null;
+  const isFiltered = categoryFilter !== null || accountFilter !== null || tagFilter !== null;
   const isSearchActive = isSearchOpen || searchQuery.trim().length > 0;
 
   return (
@@ -344,6 +382,27 @@ export function HistoryScreen({ navigation }) {
           {selectedAccount === undefined ? "All accounts ▾" : `${selectedAccount.name} ▾`}
         </Chip>
       </View>
+
+      {/* Tag filter chips when notes contain hashtags */}
+      {monthTags.length > 0 ? (
+        <View style={{ flexDirection: "row", flexWrap: "wrap", gap: theme.spacing.sm }}>
+          {monthTags.map((item) => {
+            const label = `#${item.tag}`;
+            const isSelected = tagFilter === item.tag;
+            return (
+              <Chip
+                key={item.tag}
+                accessibilityLabel={`Filter by tag ${label}`}
+                onPress={() => setTagFilter((current) => (current === item.tag ? null : item.tag))}
+                selected={isSelected}
+                style={{ minHeight: 44 }}
+              >
+                {label}
+              </Chip>
+            );
+          })}
+        </View>
+      ) : null}
 
       {/* Category selection popover */}
       {openFilter === "category" ? (

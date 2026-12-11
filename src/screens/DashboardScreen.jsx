@@ -10,11 +10,13 @@ import { SpendingDonut } from "../components/SpendingDonut";
 import { TransactionRow } from "../components/TransactionRow";
 import {
   computeDashboardTotals,
+  formatMonthChip,
   recentUiTransactions,
   spendingByCategory,
   transactionInMonth,
 } from "../domain/services/financeView";
 import { formatMinor } from "../domain/services/money";
+import { comparePeriods } from "../domain/services/periodCompare";
 import { computeSafeToSpend } from "../domain/services/safeToSpend";
 import { computeDueReminders } from "../services/reminders";
 import { mapsFromState, useFinanceStore } from "../store/financeStore";
@@ -25,6 +27,7 @@ import { useTheme } from "../theme/tokens";
 export function DashboardScreen({ navigation }) {
   const theme = useTheme();
   const currencySymbol = useUiStore((state) => state.currencySymbol);
+  const budgetCycle = useUiStore((state) => state.budgetCycle) ?? "MONTHLY";
   const remindersEnabled = useUiStore((state) => state.remindersEnabled);
   const tabNavigation = navigation.getParent();
   const accounts = useFinanceStore((state) => state.accounts);
@@ -48,6 +51,30 @@ export function DashboardScreen({ navigation }) {
     () => spendingByCategory(transactions, categoriesById, selectedMonthYear, accounts),
     [transactions, categoriesById, selectedMonthYear, accounts],
   );
+  const periodComparison = useMemo(
+    () => comparePeriods({
+      accounts,
+      transactions,
+      transfers,
+      categoriesById,
+      monthYear: selectedMonthYear,
+    }),
+    [accounts, transactions, transfers, categoriesById, selectedMonthYear],
+  );
+  const momTrendLabel = useMemo(() => {
+    if (periodComparison.expenseDeltaPercent === null) {
+      return null;
+    }
+    const prevLabel = formatMonthChip(periodComparison.previousMonthYear).split(" ")[0];
+    const absPercent = Math.abs(periodComparison.expenseDeltaPercent);
+    if (absPercent === 0 || periodComparison.expenseTrend === "flat") {
+      return `Same as ${prevLabel}`;
+    }
+    if (periodComparison.expenseTrend === "down") {
+      return `↓ ${absPercent}% vs ${prevLabel}`;
+    }
+    return `↑ ${absPercent}% vs ${prevLabel}`;
+  }, [periodComparison]);
   const recent = useMemo(() => {
     const scoped = transactions.filter((t) => transactionInMonth(t, selectedMonthYear));
     return recentUiTransactions(scoped, categoriesById, accountsById, 5, transactionGroups);
@@ -64,8 +91,9 @@ export function DashboardScreen({ navigation }) {
       recurringRules,
       goals: goals ?? [],
       monthYear: selectedMonthYear,
+      budgetCycle,
     }),
-    [budgets, transactions, categoriesById, recurringRules, goals, selectedMonthYear],
+    [budgets, transactions, categoriesById, recurringRules, goals, selectedMonthYear, budgetCycle],
   );
   const donutSegments = spending.segments.length > 0
     ? spending.segments.map((segment) => ({
@@ -210,7 +238,11 @@ export function DashboardScreen({ navigation }) {
       </View>
 
       <SafeToSpendCard
+        budgetCycle={safeToSpend.budgetCycle}
         currencySymbol={currencySymbol}
+        cycleAllowanceMinor={safeToSpend.cycleAllowanceMinor}
+        cycleLabel={safeToSpend.cycleLabel}
+        dailyPaceMinor={safeToSpend.dailyPaceMinor}
         goalReserveCount={safeToSpend.goalReserveCount}
         goalReservesMinor={safeToSpend.goalReservesMinor}
         onReminderPress={() => tabNavigation?.navigate("Budgets", { screen: "Recurring" })}
@@ -270,6 +302,28 @@ export function DashboardScreen({ navigation }) {
             </Text>
           </Pressable>
         </View>
+        {momTrendLabel ? (
+          <View
+            accessibilityLabel={`Monthly spending trend: ${momTrendLabel}`}
+            style={{
+              alignSelf: "flex-start",
+              backgroundColor: periodComparison.expenseTrend === "up" ? theme.colors.amberBg : theme.colors.tint,
+              borderRadius: theme.radii.chip,
+              paddingHorizontal: theme.spacing.md,
+              paddingVertical: theme.spacing.xxs,
+            }}
+          >
+            <Text
+              style={{
+                color: periodComparison.expenseTrend === "up" ? theme.colors.amberText : theme.colors.primary,
+                fontFamily: theme.fonts.bold,
+                fontSize: theme.typeScale.tiny,
+              }}
+            >
+              {momTrendLabel}
+            </Text>
+          </View>
+        ) : null}
         {spending.totalMinor <= 0 ? (
           <Text style={{ color: theme.colors.sub, fontFamily: theme.fonts.regular, fontSize: theme.typeScale.label }}>
             No expenses this month yet — your donut fills as you log spends.

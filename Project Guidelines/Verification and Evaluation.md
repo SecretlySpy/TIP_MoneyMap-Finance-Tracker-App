@@ -200,26 +200,27 @@ All new security and recovery changes were developed against the existing Expo 5
 | Privacy (no raw ledger in remote) | Executed | `smartTipsClient.test.js`, `qaRemoteResilience.test.js` |
 | SQLCipher + SecureStore lifecycle | Executed (prior) + Observed (emulator) | Non-plaintext header (`06ba...`), successful open under gate | Not Verified (post-recovery key identity, real device keystore rotation) |
 
-## Production release gate (2026-10-07)
+## Production release gate (reconciled 2026-12-12)
 
-MoneyMap is acceptable for release only when the following hold. Current status after this implementation pass:
+MoneyMap is acceptable for release only when the following hold. Current status reconciled against codebase and latest executed evidence (2026-10-29):
 
 | Gate | Required | Current status | Evidence / gap |
 |---|---|---|---|
-| Automated regression | All new + existing critical flows | **Executed (2026-10-19)**: 58/58 suites, 402/402 tests pass | Full `npm test` |
-| Transfer ledger integrity | One effect per retry key; balance conservation; safe backup/restore | **Executed** (desktop SQLite/Jest) | Schema/repository/store/read-model/backup tests pass; native v7→v8 migration and UI are **Not Verified** |
+| Automated regression | All new + existing critical flows | **Executed (2026-10-29)**: 68/68 Jest suites, 500/500 tests pass (+ 15 backend proxy tests in `backend/moneymap-ai/test/handler.test.cjs`) | Full `npm test` + backend handler tests |
+| Transfer & split ledger integrity | One effect per retry key; balance conservation; schema v9 `transaction_groups`; safe backup v3/v2 restore | **Executed** (desktop SQLite/Jest + RNTL UI flows) | Schema/repository/store/read-model/backup/UI tests pass; native v8→v9 migration & physical device are **Not Verified** |
 | Transaction isolation | Unrelated work cannot join an open transaction | **Executed** | Queue regression passes; import rollback tests use the transaction-scoped executor |
 | Immediate fourth-digit unlock | No extra CTA, single validation | **Executed + Observed** (emulator) | Tests + smoke; correct-PIN device input gap |
 | Forgot PIN via native auth | Strong policy + device fallback, no bypass | **Executed** (policy + UI) | Service + component tests; enrolled physical success **Not Verified** |
 | PIN replacement preserves ledger + key | Existing rows and encryption material unchanged | **Executed** (boundary) + **Reasoned** (no DB path) | `uiStoreRecovery.test.js`; real before/after + key identity **Not Verified** |
 | Destructive reset is explicit + interruption-safe | Multi-step + pending marker + resume before hydrate | **Executed** (order + guard tests + UI) | `localReset*`, `database*Reset*`; real deletion + kill resume **Not Verified** |
-| No raw financial data in remote | Smart Tips / places payloads | **Executed** | Privacy regression tests |
+| No raw financial data in remote & attested proxy | Whole-peso contract v2 (`PHP_WHOLE_PESOS_V2`), Firebase App Check, dual-layer rate limiting | **Executed** (client + backend unit tests) | Privacy & proxy tests pass; live Cloud Run + App Check + Google Places on hardware **Not Verified** |
+| Release `FLAG_SECURE` enabled | Production build sets `FLAG_SECURE` on `MainActivity` | **Action Required** | `plugins/withAndroidSecureScreen.js` defaults `SECURE_SCREEN_ENABLED = false`; must enable for release |
 | Native SQLCipher + lock on device | Encrypted header, gate, relock | **Observed** (emulator) | Header + locked startup/resume; full physical + biometrics **Not Verified** |
 | Accessibility + responsive | Labels, targets, TalkBack, phone/tablet | **Executed** (static/component) + **Observed** (emulator tree) | Fixes applied; physical TalkBack + tablet **Not Verified** |
-| Dependency advisories | Zero critical; compatible disposition for remaining findings | **Partial** | Critical count reduced to 0 with `shell-quote@1.12.0`; 32 high and 21 moderate findings still require compatible upgrade, constraint evidence, or explicit owner acceptance before store release |
-| Documentation current | Verification matrix + release checklist match behavior | Updated in this pass | README, Verification, native suite, Plan/Goals, Architecture, Backend, Database Structure, Handover |
+| Dependency advisories | Zero critical; compatible disposition for remaining findings | **Partial** | Critical count reduced to 0 with `shell-quote@1.12.0`; 32 high and 21 moderate findings (2026-10-07 audit) still require compatible upgrade, constraint evidence, or explicit owner acceptance before store release |
+| Documentation current | Verification matrix + release checklist match behavior | **Reconciled (2026-12-12)** | README, `docs/*`, `backend/moneymap-ai/README.md`, `.env.example`, and `Project Guidelines/*` aligned |
 
-**Release decision**: Implementation complete. Release candidate may be built for synthetic-data device verification. Do not publish or claim production readiness until the "Not Verified" items above have executed evidence on required hardware (physical enrolled Android device + tablet). All P0/P1 security items have either passing automated evidence or are explicitly marked unverified with concrete next checks.
+**Release decision**: Implementation complete for v0.1.0 scope. Release candidate may be built for synthetic-data device verification (with `SECURE_SCREEN_ENABLED=true`). Do not publish or claim production readiness until the "Not Verified" items above have executed evidence on required hardware (physical enrolled Android device + tablet) and live Cloud Run / Firebase App Check checks pass.
 
-Updated: 2026-10-07
-Status: transfer backend + automated + prior limited-emulator verification complete; transfer UI and full native release gate open.
+Updated: 2026-12-12
+Status: Core + roadmap UI + Cloud Run AI/Places proxy + schema v9 implemented and covered by 68/500 Jest tests (2026-10-29) and 15 backend tests; full native device, live Figma parity, EAS init, and production `FLAG_SECURE` release gates remain open.

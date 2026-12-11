@@ -1,6 +1,6 @@
 # MoneyMap Privacy Policy
 
-**Last updated:** 2026-10-26  
+**Last updated:** 2026-12-12
 **App:** MoneyMap Finance Tracker  
 **Audience:** Students (personal finance, single-device)
 
@@ -34,7 +34,7 @@ We do **not** operate a MoneyMap account server. There is no cloud sync of your 
 - **Location:** If location permission is granted, searches around the user's current coordinates. If permission is denied or withheld, searches around the fixed TIP Quezon City campus reference origin.
 - **Provider:** Real-time restaurant discovery is powered by the Google Places API (New) and rendered on native Google Maps.
 - **Attribution & Compliance:** Follows Google Maps Platform Terms of Service: places content uses temporary in-memory session caching (10 minutes) and is never persisted into offline databases.
-- **AI Recommendations:** Optional Gemini meal recommendations use the unified Online Personalization consent and send only an **anonymized** summary (place names, Place IDs, distance bands like “near/walkable”, price levels, primary types, and optional daily food budget minor units). **Never** latitude/longitude or raw financial records. Recommendations are strictly grounded in verified Google Places.
+- **AI Recommendations:** Optional Gemini meal recommendations use the unified Online Personalization consent and send only an **anonymized** summary (place IDs, place names, coarse distance bands like “very_near/near/walkable/farther”, price levels, ratings, cuisine labels, scores, and optional daily food budget in whole Philippine pesos via `PHP_WHOLE_PESOS_V2`). **Never** latitude/longitude or raw financial records. Recommendations are strictly grounded in verified Google Places.
 
 ## Smart Tips (Online Personalization)
 
@@ -42,7 +42,7 @@ We do **not** operate a MoneyMap account server. There is no cloud sync of your 
 - **Online-Only:** When Online Personalization is enabled and consented, Smart Tips retrieves structured, grounded financial tips from Google Gemini via the secure Cloud Run AI proxy. No locally fabricated advice or offline recommendation cards are substituted.
 - **Data Minimization:** MoneyMap sends only a **minimized, anonymized summary**:
   - budget period (e.g. `YYYY-MM`)
-  - remaining / limit / spent totals (integer minor units, e.g. centavos)
+  - remaining / limit / spent totals (whole Philippine pesos via `PHP_WHOLE_PESOS_V2`)
   - per-category **spend ratios** and category labels
   - currency symbol
 - **Never sent:** Raw transaction histories, notes/memos, account names, account IDs, recurring-rule identifiers, contacts, or location coordinates.

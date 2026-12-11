@@ -1,13 +1,10 @@
 # Backend Functionalities
 
-Updated: 2026-10-26
+Updated: 2026-12-12
 
 ## Status
 
-MoneyMap's backend is an on-device service/repository layer over SQLCipher-configured SQLite. It has no
-owned application server, server database, login, or sync API. This is an intentional privacy/offline
-boundary—not an absent persistence architecture. Native at-rest behavior still requires installed-build
-verification.
+MoneyMap's primary persistence backend is an on-device service/repository layer over SQLCipher-configured SQLite (schema v9). It has **no remote financial database, user account server, or cloud ledger sync API**. For optional, opt-in **Online Personalization**, the repository includes a stateless Node.js **Google Cloud Run proxy** (`backend/moneymap-ai`) protected by **Firebase App Check** that proxies Gemini AI and Google Places (New) calls without shipping credentials in the mobile app. Native at-rest encryption and live Cloud Run/App Check deployment behavior still require installed-build verification.
 
 ## Local service boundaries
 
@@ -16,10 +13,12 @@ verification.
 | First-run onboarding | Root navigation → versioned SecureStore draft → finance/UI stores | Account, optional first expense, and optional lock steps resume after interruption; completion clears the draft only after the splash-complete marker persists |
 | Finance persistence | Zustand → repositories → SQLCipher | Error remains on the current form; no false success navigation |
 | Account transfer | Store mutation lock → transaction-scoped `TransferRepository` → one `account_transfers` row | Same-account, missing/archived endpoint, invalid amount/date, and conflicting retry key fail before a second financial effect; account deletion remains blocked while referenced |
+| Split transactions | `TransactionGroupRepository` + `TransactionRepository` → `transaction_groups` + `transactions.split_group_id` | Multi-category allocations sum-checked before write; deleting a group removes linked child allocations atomically; backup v3 validates group references |
+| Budget templates | `budgetTemplatesStorage` → `app_metadata` (`moneymap.budget_templates.v1`) with SecureStore fallback | System presets stay immutable via user override maps; custom templates validate positive whole-peso amounts before saving |
 | Import | Local file/paste parser → account resolution → one DB transaction | Invalid file rows are excluded with reasons; partial pasted imports need confirmation; transaction failure rolls back; stable keys reconcile unchanged rows and skip edited rows while accepting new ones |
 | Recurring catch-up | Pure planner → idempotent repository writes | Existing scheduled posts are skipped; next run advances after processing |
 | Reminders | Expo local notifications | Permission/scheduling failure is surfaced locally; finance data remains intact |
-| Backup/export | Local file/share services | Export failure does not mutate the database; backup v3 includes transfers, reads legacy v2, and restore validates first before capturing one pre-restore snapshot for single-use undo |
+| Backup/export | Local file/share services | Export failure does not mutate the database; backup v3 includes transfers and `transactionGroups`, reads legacy v2, and restore validates first before capturing one pre-restore snapshot for single-use undo |
 | App Lock and recovery | SecureStore preference/PIN result + native device authentication → locked-only root | Missing, invalid, or unreadable lock state fails closed. A short-lived native-auth grant can replace only the app PIN; destructive fallback uses a pending marker and never unlocks the old ledger |
 
 Onboarding draft data is deliberately small and contains unfinished form state only. Authoritative accounts
@@ -45,32 +44,23 @@ income, spending, or category-budget activity. A retry key is immutable and may 
 an attempted reuse with different amount/accounts/date/note fails closed. Only a transaction-scoped executor
 may run inside an open write transaction, so unrelated database calls wait for commit or rollback.
 
-## Optional external clients
+## Optional external clients & stateless Cloud Run proxy
 
-- `smartTipsClient`: opt-in Gemini finance advice. Contract v2 sends `contractVersion: 2`, `moneyUnit: "PHP_WHOLE_PESOS_V2"`, and whole-peso totals. The proxy rejects legacy centavo fields and non-`₱` requests. Structured `amountPesos` is the only trusted AI amount; numeric prose is discarded.
-- `placesClient`: bundled TIP QC catalog first; optional Overpass with Nominatim fallback around fixed
-  TIP Quezon City coordinates; last live results may be stored in `app_metadata` key `eats-places-cache-v1`.
-- `eatsTipsClient`: optional Gemini explanation using place names, distance bands, and price levels—not
-  precise device coordinates. Food budget is converted once to `dailyFoodBudgetPesos` on the same v2 contract.
+All outbound HTTP requests live under `src/remote/*` and route through `backend/moneymap-ai` (Cloud Run) with Firebase App Check (`@react-native-firebase/app-check`) and explicit `X-MoneyMap-Consent: 1`:
 
-All external calls require bounded client-side handling. Personalized Smart Tips and Student Eats tips
-require Online Personalization and do not fall back to generated offline advice. Local budget totals and
-the bundled Student Eats catalog remain available offline. No external provider result is treated as
-verified local finance data.
+- `aiProxyClient` + `firebaseAppCheck`: fail-closed transport with 12s abort timeout, single 401 `forceRefresh` retry, and `__DEV__`-isolated debug token handling (`playIntegrity` in release).
+- `smartTipsClient`: opt-in Gemini finance advice via `POST /v1/smart-tips`. Contract v2 sends `contractVersion: 2`, `moneyUnit: "PHP_WHOLE_PESOS_V2"`, and whole-peso totals (plus a temporary V1 422 fallback payload for older proxy deployments). The current v2 proxy rejects legacy centavo fields and non-`₱` requests. Structured `amountPesos` is the only trusted AI amount; numeric prose is discarded.
+- `placesClient`: opt-in live nearby eatery discovery via `POST /v1/places-nearby` (backed by Google Places API (New) `places:searchNearby`), using optional foreground `expo-location` coordinates or the fixed TIP Quezon City campus origin fallback. Results are cached in memory for 10 minutes only (never persisted to SQLite/`app_metadata`, complying with Google Maps Platform ToS).
+- `eatsTipsClient`: opt-in Gemini meal recommendations via `POST /v1/eats-tips`, grounded strictly to verified place IDs/names returned by `placesClient`, with coarse distance bands and optional `dailyFoodBudgetPesos` on contract v2—never precise GPS coordinates.
+- `backend/moneymap-ai` server guardrails: `GET /health`, free-tier model whitelist (`gemini-3.5-flash-lite`, `gemini-1.5-flash`, `gemini-1.5-flash-8b`), `EXPECTED_FIREBASE_APP_ID` cross-check (403 `unauthorized_app`), dual-layer in-memory rate limiting (8 req/min per `${appId}:${clientIp}` + 60 req/min per app container), 8 KB body cap, and zero server-side persistence.
 
-QA update (2026-09-28): Overpass and its single Nominatim fallback share the same 18-second abort deadline; fallback errors resolve to the existing controlled error result. Smart Tips allows only its defined aggregate/ratio fields, validates real calendar months and finite ratios in [0,1], and rejects unexpected data before fetch. Remote resilience checks use a synthetic API key and local fetch doubles; they do not certify live providers. See [QA Verification Report](./QA%20Verification%20Report%202026-09-28.md).
+All external calls require bounded client-side handling. Personalized Smart Tips and Student Eats tips/discovery require Online Personalization with consent and do not fall back to generated offline advice or offline catalogs. Core local budget totals, accounts, transfers, splits, goals, and reports remain 100% available offline. No external provider result is treated as verified local finance data.
 
-Live Gemini, Overpass, and Nominatim behavior remains **UNVERIFIED** in this implementation pass. Provider
-credentials, rate limits, network variability, and production responses were not exercised.
+Live Cloud Run, Firebase App Check, Google Places, and Gemini production behavior remains **UNVERIFIED** on real hardware until Cloud Run deployment and Firebase App Check registration are completed (see `docs/firebase-app-check-cloud-run.md`).
 
 ## Hosted-service decision gate
 
-A general hosted ledger is not justified by the current product evidence. Core finance must remain usable
-offline with no account. Reconsider sync/recovery/collaboration only after at least 50 target-user interviews
-and both conditions hold: at least 30% rank it in their top three needs, and a candidate provider demonstrates
-at least 80% coverage of the target Philippine institutions/e-wallets. A stateless Gemini proxy may be assessed
-separately before public production to keep provider credentials off distributed clients and enforce quotas;
-it must not become a remote finance source of truth.
+A general hosted financial ledger/sync backend is not justified by the current product evidence. Core finance must remain usable offline with no account. Reconsider cloud ledger sync/recovery/collaboration only after at least 50 target-user interviews and both conditions hold: at least 30% rank it in their top three needs, and a candidate provider demonstrates at least 80% coverage of the target Philippine institutions/e-wallets. The stateless Cloud Run AI/Places proxy (`backend/moneymap-ai`) is implemented strictly to keep provider credentials off distributed clients and enforce App Check and rate limits; it is not a remote finance source of truth.
 
 ## Authentication and authorization
 

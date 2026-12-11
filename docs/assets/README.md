@@ -6,8 +6,7 @@ Visual aids for MoneyMap documentation are **not** stored as external PNG/JPG fi
 
 Phone-frame previews (Dashboard, Entry, History empty state, Settings / Smart Tips) are **inline SVG** inside the root GitHub Pages site:
 
-- [`../index.html`](../../index.html) — canonical Pages entry at  
-  https://secretlyspy.github.io/TIP_MoneyMap-Finance-Tracker-App/
+- [`../../index.html`](../../index.html) — canonical Pages entry at https://secretlyspy.github.io/TIP_MoneyMap-Finance-Tracker-App/
 
 ## Why inline SVG
 

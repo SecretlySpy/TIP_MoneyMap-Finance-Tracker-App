@@ -53,6 +53,9 @@
       border-left: 4px solid #0b6af2;
       color: #333;
     }
+    table { width: 100%; border-collapse: collapse; margin: 1.25rem 0; font-size: 0.95rem; }
+    th, td { border: 1px solid rgba(17, 17, 17, 0.14); padding: 0.55rem 0.75rem; text-align: left; vertical-align: top; }
+    th { background: #e8e7e5; font-weight: 600; }
     .hero {
       padding: 3rem 0 1.5rem;
       border-bottom: 1px solid rgba(17, 17, 17, 0.08);
@@ -81,44 +84,59 @@ An Android-first, offline-first personal finance tracker for <strong>students</s
 The Pages site is the polished setup guide: root <a href="https://github.com/SecretlySpy/TIP_MoneyMap-Finance-Tracker-App/blob/main/index.html"><code>index.html</code></a> (self-contained HTML, OS tabs, SVG app previews, troubleshooting). A static README mirror is also generated at <a href="https://github.com/SecretlySpy/TIP_MoneyMap-Finance-Tracker-App/blob/main/docs/index.html"><code>docs/index.html</code></a> via <code>npm run build:readme-page</code>.
 </p>
 <h2>Status</h2>
+<table>
+  <thead>
+    <tr><th>Area</th><th>State</th></tr>
+  </thead>
+  <tbody>
+    <tr><td>Tasks 1–9 core product</td><td>Done</td></tr>
+    <tr><td>Task 10 recurring catch-up</td><td>Done</td></tr>
+    <tr><td>Task 11 bill reminders (local notifications)</td><td>Done</td></tr>
+    <tr><td>Task 12 CSV export + backup</td><td>Done — file-based share; backup v3 includes savings goals, account transfers, split transaction groups (<code>transactionGroups</code>), and optional <code>reconciliation</code>/<code>categoryRules</code> (compatible with v2), plus optional passphrase-encrypted backup format v4 (PBKDF2-SHA-256 + AES-256-GCM via WebCrypto)</td></tr>
+    <tr><td>Task 13 CSV + Excel import</td><td>Done</td></tr>
+    <tr><td>Task 14 app lock (PIN + biometrics)</td><td>Implemented — attempt lockout plus device-authenticated PIN replacement and an explicit local-reset fallback; enrolled-device recovery remains release-gated</td></tr>
+    <tr><td>Task 15 Smart Tips local budget overview</td><td>Done — local monthly allowance/remaining calculations stay 100% offline (<code>deriveSmartTips</code>); personalized recommendation cards are online-only via Online Personalization</td></tr>
+    <tr><td>Task 16 Smart Tips &amp; Student Eats AI proxy (opt-in)</td><td>Done in code — stateless Cloud Run proxy (<code>backend/moneymap-ai</code>: <code>/health</code>, <code>/v1/smart-tips</code>, <code>/v1/eats-tips</code>, <code>/v1/places-nearby</code>) with Firebase App Check and whole-peso contract v2 (<code>PHP_WHOLE_PESOS_V2</code>); requires Firebase App Check registration and Cloud Run deployment for live calls</td></tr>
+    <tr><td>Task 17 polish</td><td>Done</td></tr>
+    <tr><td>Task 18 release prep docs</td><td>Done (EAS project ID still placeholder until <code>eas init</code>)</td></tr>
+    <tr><td>Dark-mode theme consistency</td><td>Done (<code>useTheme</code> reads <code>themePreference</code>)</td></tr>
+    <tr><td>Student Eats Near Me</td><td>Done (interactive Google Maps + Google Places API (New) via Cloud Run proxy + optional foreground location + grounded Gemini recommendations + 10-min in-memory session cache)</td></tr>
+    <tr><td>Settings pickers + Dashboard polish</td><td>Done (theme/currency chips, empties, tips teaser)</td></tr>
+    <tr><td>Safe-to-Spend + Savings Goals + Allowance Cycles</td><td>Done (pure calc + schema v2 + Goals screen + goal deadlines + Weekly/Semi-monthly/Monthly allowance pacing in Settings &amp; Dashboard)</td></tr>
+    <tr><td>Entry quick chips + whole-peso PHP inputs</td><td>Done (exact integer minor-unit storage with whole-peso PHP presentation/entry)</td></tr>
+    <tr><td>Account transfers (backend + UI)</td><td>Done (schema v8, repository/store actions, EntryScreen transfer mode, History/Detail/Edit views, delete guards, retry keys, backup v3/restore)</td></tr>
+    <tr><td>Split transactions (backend + UI)</td><td>Done (schema v9 <code>transaction_groups</code> + <code>transactions.split_group_id</code>, <code>SplitItemEditor</code>, <code>EntryScreen</code>/<code>EditTransactionScreen</code>/<code>TransactionDetailScreen</code>, backup v3)</td></tr>
+    <tr><td>Account reconciliation</td><td>Done — <code>ManageAccountsScreen</code> cleared items, difference calc, explicit adjustment, and last-reconciled checkpoints persisted in SQLCipher <code>app_metadata</code> (<code>moneymap.reconciliation.v1</code>) and round-tripped in backup v3</td></tr>
+    <tr><td>Budget rollover &amp; student templates</td><td>Done (<code>rollover.js</code>, <code>BudgetsScreen</code> semester plan + <code>BudgetTemplateModal</code> backed by <code>app_metadata</code>/SecureStore)</td></tr>
+    <tr><td>Recurring candidate detection, quick-pay &amp; snooze</td><td>Done (<code>recurringDetection.js</code> review queue + <code>Mark paid</code> / <code>Snooze 3d</code> actions in <code>RecurringScreen</code>)</td></tr>
+    <tr><td>Auto-categorization rules &amp; <code>#tag</code> tools</td><td>Done (<code>rulesStorage.js</code> + preview-first rules UI in <code>ManageCategoriesScreen</code>, non-intrusive note suggestions in <code>EntryScreen</code>, <code>#tag</code> filter chips in <code>HistoryScreen</code>, and Spending by Tag card in <code>ReportsScreen</code>)</td></tr>
+    <tr><td>Reports, Insights &amp; MoM trend pill</td><td>Done (<code>ReportsScreen</code>: 6-month Cash Flow Trends, Spending by Tag, Student Debt Payoff Planner; <code>DashboardScreen</code> accessible month-over-month expense trend pill via <code>periodCompare.js</code>)</td></tr>
+    <tr><td>CI &amp; static docs tooling</td><td>Done (<code>.github/workflows/ci.yml</code> on Node 22 + GFM Markdown table support in <code>scripts/build-readme-page.mjs</code>)</td></tr>
+    <tr><td>Expo Go runtime guard</td><td>Done (<code>ExpoGoUnsupportedScreen</code> explains dev-client requirement instead of crashing on SQLCipher)</td></tr>
+  </tbody>
+</table>
 <p>
-| Area | State |
-|---|---|
-| Tasks 1–9 core product | Done |
-| Task 10 recurring catch-up | Done |
-| Task 11 bill reminders (local notifications) | Done |
-| Task 12 CSV export + backup | Done — file-based share; backup v3 includes savings goals and account transfers, while the reader remains compatible with v2 |
-| Task 13 CSV + Excel import | Done |
-| Task 14 app lock (PIN + biometrics) | Implemented — attempt lockout plus device-authenticated PIN replacement and an explicit local-reset fallback; enrolled-device recovery remains release-gated |
-| Task 15 Smart Tips offline rules | Done |
-| Task 16 Smart Tips online Gemini (opt-in) | Secure Cloud Run proxy integration staged on main; requires Firebase App Check registration and Cloud Run deployment before live online suggestions work |
-| Task 17 polish | Done |
-| Task 18 release prep docs | Done (EAS project ID still placeholder until <code>eas init</code>) |
-| Dark-mode theme consistency | Done (<code>useTheme</code> reads <code>themePreference</code>) |
-| Student Eats Near Me | Done (interactive Google Maps + Google Places discovery via secure Cloud Run proxy + grounded AI recommendations) |
-| Settings pickers + Dashboard polish | Done (theme/currency chips, empties, tips teaser) |
-| Safe-to-Spend + Savings Goals | Done (pure calc + schema v2 + Goals screen); goal deadlines added |
-| Entry quick chips + MoM trend | Done |
-| Account-transfer backend | Done (schema v8, repository/store actions, balance semantics, delete guards, retry keys, backup/restore); visual flow is design-gated |
+<strong>v0.1.0</strong> — Core complete + Student Eats + Goals / Safe-to-Spend + Transfers, Splits, Reconciliation, Rollover/Templates, Recurring Detection, Reports, and Cloud Run AI/Places Proxy.
 </p>
-<p>
-<strong>v0.1.0</strong> — Core complete + Student Eats + Goals / Safe-to-Spend.
-</p>
-<h3>Current limits (reviewed 2026-10-07)</h3>
+<h3>Current limits (reconciled 2026-12-12)</h3>
 <p>
 The current verification matrix is in <a href="https://github.com/SecretlySpy/TIP_MoneyMap-Finance-Tracker-App/blob/main/Project%20Guidelines/Verification%20and%20Evaluation.md">Verification and Evaluation.md</a>.
 &quot;Done&quot; above describes implemented code, not a verified native release. Transaction backdating,
-edit/delete, History search, and retry-safe imports are now implemented and covered by Jest/desktop
+edit/delete, History search, retry-safe imports, transfers, splits, rollover/templates,
+reconciliation, recurring detection, and reports are implemented and covered by Jest/desktop
 SQLite; live Figma and Android device acceptance remain separate.
 </p>
-<p>
-| Gap | Impact |
-|---|---|
-| Native SQLCipher key/storage, PIN/biometric and notification lifecycles, phone/tablet layout and accessibility | API 35 emulator smoke verified encrypted-file header, locked startup/resume, Forgot PIN unavailable behavior, and reset confirmation UI. Enrolled recovery success, real deletion/interruption, physical phone/tablet, notifications, and assistive-technology acceptance remain <strong>UNVERIFIED</strong> |
-| Current 52 mobile + 52 tablet state frames | Figma connector requires authentication; six feature groups are mapped to code, individual visual parity is <strong>UNVERIFIED</strong> |
-| Dependency advisories | <code>npm audit --omit=dev</code> reports 53 advisories (32 high, 21 moderate, <strong>0 critical</strong>) on 2026-10-07 after overriding transitive <code>shell-quote</code> to patched <code>1.12.0</code>. <code>xlsx@0.20.3</code> is integrity-pinned from the vendor CDN; audit coverage of this tarball is incomplete. Review Expo-compatible updates before release |
-| Transfer UI, reconciliation, and budget rollover | The transfer persistence/read-model backend is implemented, but no new visual flow was added before design review. Reconciliation and rollover remain planned; transaction CSV intentionally remains transaction-only while JSON backup v3 includes transfers |
-</p>
+<table>
+  <thead>
+    <tr><th>Gap</th><th>Impact</th></tr>
+  </thead>
+  <tbody>
+    <tr><td>Native SQLCipher key/storage, PIN/biometric and notification lifecycles, phone/tablet layout and accessibility</td><td>API 35 emulator smoke verified encrypted-file header, locked startup/resume, Forgot PIN unavailable behavior, and reset confirmation UI. Enrolled recovery success, real deletion/interruption, physical phone/tablet, notifications, and assistive-technology acceptance remain <strong>UNVERIFIED</strong></td></tr>
+    <tr><td>Current 52 mobile + 52 tablet state frames</td><td>Figma connector requires authentication; feature groups are mapped to code, individual visual parity (including post-Oct 7 roadmap screens) is <strong>UNVERIFIED</strong></td></tr>
+    <tr><td>Dependency advisories</td><td><code>npm audit --omit=dev</code> reported 53 advisories (32 high, 21 moderate, <strong>0 critical</strong>) on 2026-10-07 after overriding transitive <code>shell-quote</code> to patched <code>1.12.0</code>. <code>xlsx@0.20.3</code> is integrity-pinned from the vendor CDN; audit coverage of this tarball is incomplete. Review Expo-compatible updates before release</td></tr>
+    <tr><td>Release security &amp; remaining Node-22-gated items</td><td><code>plugins/withAndroidSecureScreen.js</code> defaults <code>FLAG_SECURE</code> <strong>on</strong> for <code>production</code>/<code>preview</code> EAS profiles (<code>eas.json</code> also sets <code>SECURE_SCREEN_ENABLED=true</code>) and off for local debug/visual-QA; transaction CSV intentionally remains transaction-only while JSON backup v3/v4 includes transfers, <code>transactionGroups</code>, <code>reconciliation</code>, and <code>categoryRules</code>. <code>npm audit</code> advisory upgrades and automated suite execution require a Node 22 workstation or GitHub Actions CI</td></tr>
+  </tbody>
+</table>
 <p>
 The Jest suite covers domain, data-transfer, store, component, and static UI contracts. Native
 device behavior still requires the Android verification path below.
@@ -127,9 +145,9 @@ device behavior still requires the Android verification path below.
 <ol>
 <li>Install <strong>Node.js 22 LTS</strong>, <strong>JDK 21</strong>, Android SDK (API 35 recommended).</li>
 <li><code>npm ci</code></li>
-<li>Copy <code>.env.example</code> → <code>.env</code> (configure <code>EXPO_PUBLIC_MONEYMAP_AI_URL</code>, <code>GOOGLE_MAPS_API_KEY</code>, and optional <code>GEMINI_API_KEY</code> for development/proxy use). Never commit real keys or expose them in public release builds.</li>
-<li><code>npm test</code> (68 suites, 500 tests verified on 2026-10-29)</li>
-<li>Start an emulator/device, then <code>npm run android</code> (dev client required — <strong>Expo Go unsupported</strong> because of SQLCipher). Scanning the Metro QR code in Expo Go shows an in-app explanation instead of a native-module crash. Default <code>npm run android</code> clears app data on the first active device (<code>com.example.financetracker</code> in the checked-in native project). Use <code>npm run android:preserve</code> to keep the local ledger across launches.</li>
+<li>Copy <code>.env.example</code> → <code>.env</code> and configure <code>EXPO_PUBLIC_MONEYMAP_AI_URL</code> and <code>EXPO_PUBLIC_GOOGLE_MAPS_API_KEY</code> (or <code>GOOGLE_MAPS_API_KEY</code>) for native Google Maps tiles. Never put <code>GEMINI_API_KEY</code> in mobile <code>.env</code> or EAS extras—keep it in Google Secret Manager on Cloud Run (<code>backend/moneymap-ai/README.md</code>).</li>
+<li><code>npm test</code> (68 suites, 500 tests last verified on 2026-10-29; backend proxy has 15 unit tests via <code>cd backend/moneymap-ai &amp;&amp; npm test</code>)</li>
+<li>Start an emulator/device, then <code>npm run android</code> (dev client required — <strong>Expo Go unsupported</strong> because of SQLCipher). Scanning the Metro QR code in Expo Go shows an in-app explanation instead of a native-module crash. Default <code>npm run android</code> clears app data on the first active device (<code>com.moneymap.financetracker</code> in <code>scripts/run-android.mjs</code>). Use <code>npm run android:preserve</code> to keep the local ledger across launches.</li>
 </ol>
 <h3>Android Studio run button</h3>
 <p>
@@ -149,20 +167,21 @@ Full walkthrough (Windows / macOS / Linux): <strong><a href="https://github.com/
 </p>
 <h2>Architecture (short)</h2>
 <ul>
-<li>Screens → Zustand stores → repositories → SQLCipher</li>
+<li>Screens → Zustand stores → repositories → SQLCipher (schema v9, 10 tables)</li>
 <li>First-class account transfers move value between owned accounts without inflating income, expenses, or budgets</li>
-<li>Money is always <strong>integer minor units</strong> (<code>src/domain/services/money.js</code>)</li>
+<li>Split transactions group multi-category allocations via <code>transaction_groups</code> and <code>transactions.split_group_id</code></li>
+<li>Money is always stored as <strong>integer minor units</strong> (<code>src/domain/services/money.js</code>), with whole-peso PHP presentation/inputs and whole-peso AI contract v2 (<code>PHP_WHOLE_PESOS_V2</code>)</li>
 <li>Theme tokens only (<code>src/theme/tokens.js</code>) — no hardcoded hex in screens</li>
 <li>Bare <code>useTheme()</code> reads <code>themePreference</code> from <code>uiStore</code> (shared components stay dark-mode correct)</li>
-<li>Outbound HTTPS only from <code>src/remote/*</code> (<code>smartTipsClient</code>, <code>placesClient</code>, <code>eatsTipsClient</code>) via stateless Cloud Run AI proxy.</li>
+<li>Outbound HTTPS only from <code>src/remote/*</code> (<code>aiProxyClient</code>, <code>firebaseAppCheck</code>, <code>smartTipsClient</code>, <code>placesClient</code>, <code>eatsTipsClient</code>) via stateless Cloud Run proxy.</li>
 </ul>
 <h2>Online Personalization (Smart Tips &amp; Student Eats)</h2>
 <ul>
 <li>Unified setting in <strong>Settings → Online Personalization</strong> with explicit informed consent.</li>
 <li>Default <strong>off</strong>. When disabled, all optional AI and online discovery calls cease, and recommendation cards are hidden.</li>
-<li>Core financial calculations (budgets, balances, ledger, safe-to-spend) remain 100% <strong>offline-first</strong>.</li>
-<li>Online Smart Tips: Minimized, anonymized summary (period, minor totals, spend ratios, currency) sent through Cloud Run proxy to Google Gemini with Firebase App Check. No raw ledger rows, notes, or account IDs are ever sent.</li>
-<li>Structured output validation ensures realistic, grounded amounts (minor unit handling) adapted to Metro Manila student budgeting.</li>
+<li>Core financial calculations (budgets, balances, ledger, safe-to-spend, local Smart Tips budget overview) remain 100% <strong>offline-first</strong>.</li>
+<li>Online Smart Tips: Minimized, anonymized summary (period, whole-peso totals via <code>PHP_WHOLE_PESOS_V2</code>, spend ratios, <code>₱</code> currency symbol) sent through Cloud Run proxy to Google Gemini with Firebase App Check. No raw ledger rows, notes, or account IDs are ever sent.</li>
+<li>Structured output validation ensures realistic, grounded whole-peso estimates (<code>amountPesos</code>) adapted to Metro Manila student budgeting, rejecting numeric claims inside model prose.</li>
 </ul>
 <h2>Student Eats Near Me</h2>
 <ul>

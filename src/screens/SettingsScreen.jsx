@@ -1,10 +1,13 @@
+import { useState } from "react";
 import { Alert, Pressable, View } from "react-native";
 import { AppText as Text } from "../components/AppText";
 import { OptionChipRow } from "../components/OptionChipRow";
 import { ScreenContainer } from "../components/ScreenContainer";
 import { SectionCard } from "../components/SectionCard";
+import { TextPromptModal } from "../components/TextPromptModal";
 import { Toggle } from "../components/Toggle";
 import { buildBackup, buildTransactionsCsv, exportFileName, serializeBackup, shareDocument, } from "../services/dataTransfer";
+import { encryptBackup, isBackupEncryptionSupported, MIN_PASSPHRASE_LENGTH } from "../services/encryptedBackup";
 import { mapsFromState, useFinanceStore } from "../store/financeStore";
 import { useUiStore } from "../store/uiStore";
 import { useTheme } from "../theme/tokens";
@@ -20,6 +23,11 @@ const THEME_OPTIONS = [
     { value: "system", label: "System" },
     { value: "light", label: "Light" },
     { value: "dark", label: "Dark" },
+];
+const BUDGET_CYCLE_OPTIONS = [
+    { value: "MONTHLY", label: "Monthly" },
+    { value: "SEMIMONTHLY", label: "Semi-monthly" },
+    { value: "WEEKLY", label: "Weekly" },
 ];
 
 function SettingsRow({ emoji, label, onPress, subtitle, trailing }) {
@@ -84,6 +92,9 @@ export function SettingsScreen({ navigation }) {
     const acceptOnlinePersonalizationConsent = useUiStore((state) => state.acceptOnlinePersonalizationConsent ?? state.acceptSmartTipsConsent);
     const declineOnlinePersonalizationConsent = useUiStore((state) => state.declineOnlinePersonalizationConsent ?? state.declineSmartTipsConsent);
     const currencySymbol = useUiStore((state) => state.currencySymbol);
+    const setCurrencySymbol = useUiStore((state) => state.setCurrencySymbol);
+    const budgetCycle = useUiStore((state) => state.budgetCycle) ?? "MONTHLY";
+    const setBudgetCycle = useUiStore((state) => state.setBudgetCycle);
     const setThemePreference = useUiStore((state) => state.setThemePreference);
     const clearStoredPin = useUiStore((state) => state.clearStoredPin);
     const accounts = useFinanceStore((state) => state.accounts);
@@ -94,8 +105,12 @@ export function SettingsScreen({ navigation }) {
     const budgets = useFinanceStore((state) => state.budgets);
     const recurringRules = useFinanceStore((state) => state.recurringRules);
     const goals = useFinanceStore((state) => state.goals);
+    const reconciliationState = useFinanceStore((state) => state.reconciliationState);
+    const categoryRules = useFinanceStore((state) => state.categoryRules);
     const tabNavigation = navigation.getParent();
     const rootNavigation = tabNavigation?.getParent();
+    const [encryptModalVisible, setEncryptModalVisible] = useState(false);
+    const [encryptingBackup, setEncryptingBackup] = useState(false);
     const trailingText = (value) => (<Text style={{ color: theme.colors.sub, fontFamily: theme.fonts.medium, fontSize: theme.typeScale.body }}>
       {value}
     </Text>);
@@ -146,29 +161,59 @@ export function SettingsScreen({ navigation }) {
             Alert.alert("Export failed", error instanceof Error ? error.message : "Could not share CSV.");
         }
     };
+    const sharePlaintextBackup = async () => {
+        try {
+            const backup = buildBackup({ accounts, categories, transactions, transactionGroups, transfers, budgets, recurringRules, goals, reconciliation: reconciliationState, categoryRules });
+            await shareDocument(
+                "MoneyMap backup",
+                exportFileName("moneymap-backup", "json"),
+                serializeBackup(backup),
+            );
+        }
+        catch (error) {
+            Alert.alert("Backup failed", error instanceof Error ? error.message : "Could not share backup.");
+        }
+    };
+    const handleEncryptedBackupConfirm = async (passphrase) => {
+        if (passphrase.length < MIN_PASSPHRASE_LENGTH) {
+            Alert.alert("Passphrase too short", `Use at least ${MIN_PASSPHRASE_LENGTH} characters to encrypt your backup.`);
+            return;
+        }
+        setEncryptingBackup(true);
+        try {
+            const backup = buildBackup({ accounts, categories, transactions, transactionGroups, transfers, budgets, recurringRules, goals, reconciliation: reconciliationState, categoryRules });
+            const encryptedPayload = await encryptBackup(backup, passphrase);
+            setEncryptModalVisible(false);
+            await shareDocument(
+                "MoneyMap encrypted backup",
+                exportFileName("moneymap-backup-encrypted", "json"),
+                encryptedPayload,
+            );
+        }
+        catch (error) {
+            Alert.alert("Encrypted backup failed", error instanceof Error ? error.message : "Could not encrypt backup.");
+        }
+        finally {
+            setEncryptingBackup(false);
+        }
+    };
     const handleBackup = async () => {
+        const supportsEncryption = isBackupEncryptionSupported();
         Alert.alert(
-            "Share Plaintext Backup?",
-            "This backup contains your unencrypted accounts, balances, and complete transaction history. Share only with trusted destinations.",
-            [
-                { text: "Cancel", style: "cancel" },
-                {
-                    text: "Share Backup",
-                    onPress: async () => {
-                        try {
-                             const backup = buildBackup({ accounts, categories, transactions, transactionGroups, transfers, budgets, recurringRules, goals });
-                            await shareDocument(
-                                "MoneyMap backup",
-                                exportFileName("moneymap-backup", "json"),
-                                serializeBackup(backup),
-                            );
-                        }
-                        catch (error) {
-                            Alert.alert("Backup failed", error instanceof Error ? error.message : "Could not share backup.");
-                        }
-                    },
-                },
-            ],
+            "Export MoneyMap Backup",
+            supportsEncryption
+                ? "Choose Encrypted Backup (recommended for cloud drive or messaging apps) or Plaintext JSON."
+                : "This backup contains your unencrypted accounts, balances, and complete transaction history. Share only with trusted destinations.",
+            supportsEncryption
+                ? [
+                    { text: "Cancel", style: "cancel" },
+                    { text: "Plaintext JSON", onPress: () => { void sharePlaintextBackup(); } },
+                    { text: "Encrypted (Recommended)", onPress: () => setEncryptModalVisible(true) },
+                ]
+                : [
+                    { text: "Cancel", style: "cancel" },
+                    { text: "Share Backup", onPress: () => { void sharePlaintextBackup(); } },
+                ],
         );
     };
     return (<ScreenContainer contentContainerStyle={{ gap: theme.spacing.xl }} testID="settings-screen">
@@ -189,13 +234,30 @@ export function SettingsScreen({ navigation }) {
       </SettingsSection>
 
       <SettingsSection title="PREFERENCES">
-        <OptionChipRow
-          accessibilityLabel="Currency symbol"
-          label="💱 Currency symbol"
-          onChange={(value) => void setCurrencySymbol(value)}
-          options={CURRENCY_OPTIONS}
-          value={currencySymbol}
-        />
+        <View style={{ gap: theme.spacing.xs }}>
+          <OptionChipRow
+            accessibilityLabel="Currency symbol"
+            label="💱 Currency symbol"
+            onChange={(value) => void setCurrencySymbol?.(value)}
+            options={CURRENCY_OPTIONS}
+            value={currencySymbol}
+          />
+          <Text style={{ color: theme.colors.sub, fontFamily: theme.fonts.regular, fontSize: theme.typeScale.tiny }}>
+            Display symbol only — stored amounts are not converted. Online tips require ₱.
+          </Text>
+        </View>
+        <View style={{ gap: theme.spacing.xs }}>
+          <OptionChipRow
+            accessibilityLabel="Allowance and budget cycle"
+            label="📅 Allowance cycle"
+            onChange={(value) => void setBudgetCycle?.(value)}
+            options={BUDGET_CYCLE_OPTIONS}
+            value={budgetCycle}
+          />
+          <Text style={{ color: theme.colors.sub, fontFamily: theme.fonts.regular, fontSize: theme.typeScale.tiny }}>
+            Adjusts Safe-to-Spend pacing on the Dashboard to match weekly, semi-monthly, or monthly student allowances.
+          </Text>
+        </View>
         <SettingsRow emoji="🎨" label="Theme" onPress={cycleThemePreference} subtitle="Light / Dark / System" trailing={valuePill(themeLabel)}/>
         <SettingsRow emoji="🗂️" label="Manage categories" onPress={() => navigation.navigate("ManageCategories")} trailing={trailingText("›")}/>
         <SettingsRow emoji="🏦" label="Manage accounts" onPress={() => navigation.navigate("ManageAccounts")} trailing={trailingText("›")}/>
@@ -242,5 +304,17 @@ export function SettingsScreen({ navigation }) {
           </Text>
         ) : null}
       </SettingsSection>
+      <TextPromptModal
+        busy={encryptingBackup}
+        confirmLabel="Encrypt & Share"
+        maxLength={128}
+        message={`Enter a passphrase (${MIN_PASSPHRASE_LENGTH}+ characters). You will need this exact passphrase to restore the backup.`}
+        onCancel={() => setEncryptModalVisible(false)}
+        onConfirm={(passphrase) => void handleEncryptedBackupConfirm(passphrase)}
+        placeholder="Backup passphrase"
+        secureTextEntry
+        title="Encrypt backup"
+        visible={encryptModalVisible}
+      />
     </ScreenContainer>);
 }

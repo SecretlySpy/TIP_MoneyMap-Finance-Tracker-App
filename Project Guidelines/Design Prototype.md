@@ -1,6 +1,14 @@
 # Design Prototype
 
-Updated: 2026-10-07
+Updated: 2026-12-12
+
+> [!NOTE]
+> **Implementation reconciliation (2026-12-12):** After the 2026-10-07 design interlock below was written, the
+> roadmap UI flows were implemented in code (`EntryScreen` Transfer & Split modes, `ManageAccountsScreen`
+> Reconciliation sheet, `BudgetsScreen` Rollover & Student Budget Templates, `RecurringScreen` Candidate Review
+> queue, `ReportsScreen`, `PinRecoveryScreen`, and `ExpoGoUnsupportedScreen`), and Student Eats moved to
+> native Google Maps + live Google Places API (New). **Live Figma visual parity and native phone/tablet
+> acceptance remain UNVERIFIED**; the interlock specification below is retained as the design review reference.
 
 ## UI interlock prompt for benchmark-driven additions (2026-10-07)
 
@@ -77,11 +85,12 @@ Native phone and tablet visual/device acceptance is **UNVERIFIED**. In particula
 ## Primary journeys
 
 ```text
-Splash ──> Onboarding ──> Dashboard ──> Entry ──save──> History
-              │               ├──────> History / Budgets / Recurring
+Splash ──> Onboarding ──> Dashboard ──> Entry (Expense / Income / Transfer / Split) ──save──> History
+              │               ├──────> History / Budgets (Rollover + Templates) / Recurring (Review Queue)
+              │               ├──────> Reports & Insights (Cash Flow Trends + Student Debt Planner)
               │               ├──────> Savings Goals
-              │               ├──────> Smart Tips (offline; online optional)
-              │               └──────> Student Eats (fixed TIP QC; offline catalog)
+              │               ├──────> Smart Tips (local budget overview; online-only AI suggestions)
+              │               └──────> Student Eats (Google Maps + Google Places via proxy; TIP QC fallback)
               └──resume/back/skip──> persisted first-run progress
 
 Budgets ──> Add Budget Sheet (Step 1: Category) ──> Set Limit Sheet (Step 2: Limit)
@@ -111,17 +120,18 @@ This matrix traces each feature group from the supplied plan to current implemen
 
 The following compact inventory supersedes the older “complete screen parity” claim. It identifies reusable routes and stateful surfaces currently present in code:
 
-1. `SplashScreen` and `OnboardingScreen`: first-run entry, resumable setup, back/skip, account creation or reuse, optional first expense, and optional lock setup.
-2. `AppLockScreen`: four-digit PIN setup/unlock, cancel during setup, biometric affordance, and failure messaging.
-3. `DashboardScreen`: safe-to-spend summary, quick actions, month summary, recent transactions, and expense/income entry actions.
-4. `EntryScreen`: expense/income selection, category and account selection, decimal amount, note, explicit transaction date, and save-to-history behavior.
-5. `HistoryScreen`, `TransactionDetailScreen`, and `EditTransactionScreen`: month/calendar selection, search and filters, detail, edit, delete, and recurring-origin date rules.
-6. `BudgetsScreen`: monthly overview, budget cards, recurring navigation, and the category/limit sheet flow.
-7. `RecurringScreen`: persisted recurring rules, reminders, frequency and lead-time controls, and add/edit flows.
-8. `GoalsScreen`: goal progress, contributions, targets, optional deadlines, and goal-management sheets.
-9. `SmartTipsScreen` and `StudentEatsScreen`: offline-first insights plus explicitly optional network-backed results. Student Eats opens from the bundled TIP QC catalog.
-10. `SettingsScreen`, `ManageCategoriesScreen`, and `ManageAccountsScreen`: persisted preferences, security and data tools, categories, account archive/revival, and balance-bearing account records.
-11. `ImportScreen` and `PasteImportScreen`: CSV/XLSX preview and mapping, account resolution, durable duplicate reconciliation, backup restore, and one-step restore undo.
+1. `SplashScreen`, `OnboardingScreen`, and `ExpoGoUnsupportedScreen`: first-run entry, resumable setup, back/skip, account creation or reuse, optional first expense, optional lock setup, and Expo Go dev-client explanation fallback.
+2. `AppLockScreen` and `PinRecoveryScreen`: four-digit PIN setup/unlock with attempt lockout ladder, cancel during setup, biometric affordance, device-authenticated PIN replacement, and explicit `RESET` local-reset confirmation flow.
+3. `DashboardScreen`: safe-to-spend summary, reminder pill, quick actions, month summary, spending donut, recent transactions, and entry FAB.
+4. `EntryScreen`: expense/income/transfer mode selector, split transaction mode (`SplitItemEditor`), category/account selection, whole-peso PHP keypad, note with `#tag` extraction, explicit transaction date, and save-to-history behavior.
+5. `HistoryScreen`, `TransactionDetailScreen`, and `EditTransactionScreen`: month/calendar selection, combined transaction + transfer + grouped-split ledger, search and filters, detail, edit, delete, and recurring-origin date rules.
+6. `BudgetsScreen`: monthly overview, budget cards, per-category rollover formula & copy-last-month, Student Budget Templates (`BudgetTemplateModal`), recurring navigation, and category/limit sheet flow.
+7. `RecurringScreen`: persisted recurring rules, reminders, frequency and lead-time controls, local recurring-charge candidate review queue (`recurringDetection.js`), and add/edit flows.
+8. `ReportsScreen`: 6-month Cash Flow Trends (chart + table view) and Student Debt Payoff Planner calculator.
+9. `GoalsScreen`: goal progress, contributions, targets, optional deadlines, and goal-management sheets.
+10. `SmartTipsScreen` and `StudentEatsScreen`: local budget overview + online-only Gemini suggestions (Online Personalization + `₱` currency), and interactive Google Maps + Google Places API (New) discovery via Cloud Run proxy with optional foreground location (TIP QC campus fallback) + grounded Gemini meal recommendations.
+11. `SettingsScreen`, `ManageCategoriesScreen`, and `ManageAccountsScreen`: persisted preferences (including unified Online Personalization consent), security and data tools, categories, account archive/revival, and statement reconciliation sheet (session-scoped cleared state + adjustment transaction).
+12. `ImportScreen` and `PasteImportScreen`: CSV/XLSX preview and mapping, account resolution, durable duplicate reconciliation, JSON backup v3 (with v2 compatibility) restore, and one-step restore undo.
 
 ## Responsive and accessibility primitives
 

@@ -1,5 +1,8 @@
 # MoneyMap Figma UI Fidelity Implementation
 
+> [!NOTE]
+> **Historical milestone record (initial 10-frame prototype / TypeScript era).** The app now runs on JavaScript (`.js`/`.jsx`) with live SQLCipher persistence, 20+ screens, 600 dp phone/tablet responsiveness, and optional Cloud Run Online Personalization. For current UI status, see [Project Guidelines/Design Prototype.md](../Project%20Guidelines/Design%20Prototype.md) and [README.md](../README.md).
+
 ## Product requirements
 
 ### Problem statement

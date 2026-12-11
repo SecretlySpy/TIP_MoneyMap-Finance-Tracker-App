@@ -21,6 +21,20 @@ import {
     restoreBudgetTemplate as persistRestoreBudgetTemplate,
     clearBudgetTemplatesStorage,
 } from "../services/budgetTemplatesStorage";
+import {
+    emptyReconciliationState,
+    loadReconciliationState,
+    saveReconciliationState,
+    clearReconciliationState,
+    remapReconciliationState,
+} from "../services/reconciliationStorage";
+import {
+    loadCategoryRules,
+    saveCategoryRules,
+    clearCategoryRules,
+    remapCategoryRules,
+} from "../services/rulesStorage";
+import { applyRulesPreview, createRule } from "../domain/services/rules";
 const DEFAULT_ACCOUNTS = [
     { name: "Cash", type: "CASH" },
     { name: "Card", type: "CARD" },
@@ -129,7 +143,7 @@ async function loadSnapshot(database) {
     // Defaults are a one-time bootstrap, not a repair loop. User archive/delete choices
     // and exact backup restores must survive every subsequent refresh.
     await ensureBootstrapDefaults(database);
-    const [accounts, categories, transactions, transfers, budgets, recurringRules, goals, budgetTemplates, transactionGroups] = await Promise.all([
+    const [accounts, categories, transactions, transfers, budgets, recurringRules, goals, budgetTemplates, transactionGroups, reconciliationState, categoryRules] = await Promise.all([
         repos.accounts.list(),
         repos.categories.list(),
         repos.transactions.list(),
@@ -139,8 +153,10 @@ async function loadSnapshot(database) {
         repos.goals.list(),
         getActiveBudgetTemplates({ database }),
         repos.transactionGroups.list(),
+        loadReconciliationState({ database }),
+        loadCategoryRules({ database }),
     ]);
-    return { accounts, categories, transactions, transfers, budgets, recurringRules, goals, budgetTemplates, transactionGroups };
+    return { accounts, categories, transactions, transfers, budgets, recurringRules, goals, budgetTemplates, transactionGroups, reconciliationState, categoryRules };
 }
 function findCategory(categories, name, type) {
     const match = categories.find((category) => category.name.toLowerCase() === name.toLowerCase() && category.type === type);
@@ -168,8 +184,10 @@ export const useFinanceStore = create((set, get) => ({
     budgets: [],
     budgetTemplates: [],
     categories: [],
+    categoryRules: [],
     errorMessage: null,
     goals: [],
+    reconciliationState: emptyReconciliationState(),
     recurringRules: [],
     refreshPending: false,
     revision: 0,
@@ -180,7 +198,7 @@ export const useFinanceStore = create((set, get) => ({
     transfers: [],
     setSelectedMonthYear: (monthYear) => set({ selectedMonthYear: monthYear }),
     ensureHydrated: async () => {
-        if (get().status === "ready" && databaseRef !== null) {
+        if (get().status === "ready" && databaseRef) {
             return;
         }
         if (hydratePromise !== null) {
@@ -191,6 +209,9 @@ export const useFinanceStore = create((set, get) => ({
             set({ status: "loading", errorMessage: null });
             try {
                 const database = await initializeDatabase();
+                if (!database) {
+                    throw new Error("Database is not ready.");
+                }
                 databaseRef = database;
                 // Post any due recurring rules before the first UI snapshot (idempotent).
                 await runRecurringCatchUp(database);
@@ -228,6 +249,7 @@ export const useFinanceStore = create((set, get) => ({
         void syncRemindersFromStores({ requestPermissionIfNeeded: false });
     },
     resetLocalData: async () => withMutationLock(async () => {
+        const previousDatabase = databaseRef;
         databaseRef = null;
         hydratePromise = null;
         inFlightRestorePromise = null;
@@ -237,8 +259,10 @@ export const useFinanceStore = create((set, get) => ({
             budgets: [],
             budgetTemplates: [],
             categories: [],
+            categoryRules: [],
             errorMessage: null,
             goals: [],
+            reconciliationState: emptyReconciliationState(),
             recurringRules: [],
             refreshPending: false,
             selectedMonthYear: toMonthYear(),
@@ -248,7 +272,9 @@ export const useFinanceStore = create((set, get) => ({
             transfers: [],
         });
         try {
-            await clearBudgetTemplatesStorage({ database: databaseRef });
+            await clearBudgetTemplatesStorage({ database: previousDatabase });
+            await clearReconciliationState({ database: previousDatabase });
+            await clearCategoryRules({ database: previousDatabase });
             await performLocalReset();
             set({ status: "idle", revision: get().revision + 1 });
         }
@@ -927,6 +953,18 @@ export const useFinanceStore = create((set, get) => ({
         if (updated === null) {
             throw new Error("Category could not be renamed.");
         }
+        const existingRules = await loadCategoryRules({ database });
+        let rulesChanged = false;
+        const nextRules = existingRules.map((rule) => {
+            if (rule.categoryId === id && rule.categoryName !== updated.name) {
+                rulesChanged = true;
+                return { ...rule, categoryName: updated.name };
+            }
+            return rule;
+        });
+        if (rulesChanged) {
+            await saveCategoryRules(nextRules, { database });
+        }
         await get().refresh();
         return updated;
     },
@@ -953,6 +991,11 @@ export const useFinanceStore = create((set, get) => ({
                     throw new Error(guard.reason);
                 }
                 await repos.categories.delete(id);
+                const existingRules = await loadCategoryRules({ database: tx });
+                const remainingRules = existingRules.filter((rule) => rule.categoryId !== id);
+                if (remainingRules.length !== existingRules.length) {
+                    await saveCategoryRules(remainingRules, { database: tx });
+                }
             });
             await safeRefreshAfterCommit(get, set);
         });
@@ -1355,6 +1398,8 @@ export const useFinanceStore = create((set, get) => ({
                             budgets: await currentRepos.budgets.list(),
                             recurringRules: await currentRepos.recurring.list(),
                             goals: await currentRepos.goals.list(),
+                            reconciliation: await loadReconciliationState({ database: tx }),
+                            categoryRules: await loadCategoryRules({ database: tx }),
                         });
                         await tx.execute(`INSERT OR IGNORE INTO restore_recovery_snapshot (id, backup_json, created_epoch_millis)
                       VALUES (1, ?, ?)`, [
@@ -1380,13 +1425,14 @@ export const useFinanceStore = create((set, get) => ({
            VALUES (?, ?, ?, ?)`, [account.name, account.type, account.startingBalanceMinor, account.isArchived ? 1 : 0]);
                 accountIdMap.set(account.id, nextId);
             }
+            const transferIdMap = new Map();
             for (const transfer of backup.transfers ?? []) {
                 const fromAccountId = accountIdMap.get(transfer.fromAccountId);
                 const toAccountId = accountIdMap.get(transfer.toAccountId);
                 if (fromAccountId === undefined || toAccountId === undefined) {
                     throw new Error("Backup transfer references could not be restored.");
                 }
-                await tx.execute(`INSERT INTO account_transfers (
+                const nextTransferId = await insertReturningId(tx, `INSERT INTO account_transfers (
               amount_minor, from_account_id, to_account_id, date_epoch_millis, note, source_key
             ) VALUES (?, ?, ?, ?, ?, ?)`, [
                     transfer.amountMinor,
@@ -1396,6 +1442,7 @@ export const useFinanceStore = create((set, get) => ({
                     transfer.note,
                     transfer.sourceKey ?? null,
                 ]);
+                transferIdMap.set(transfer.id, nextTransferId);
             }
             const categoryIdMap = new Map();
             for (const category of backup.categories) {
@@ -1447,6 +1494,7 @@ export const useFinanceStore = create((set, get) => ({
                     groupIdMap.set(group.id, group.id);
                 }
             }
+            const transactionIdMap = new Map();
             for (const transaction of backup.transactions) {
                 const categoryId = categoryIdMap.get(transaction.categoryId);
                 const accountId = accountIdMap.get(transaction.accountId);
@@ -1459,7 +1507,7 @@ export const useFinanceStore = create((set, get) => ({
                 const splitGroupId = transaction.splitGroupId
                     ? (groupIdMap.get(transaction.splitGroupId) ?? transaction.splitGroupId)
                     : null;
-                await tx.execute(`INSERT INTO transactions (
+                const nextTxId = await insertReturningId(tx, `INSERT INTO transactions (
              amount_minor, type, category_id, account_id, date_epoch_millis, note, recurring_rule_id,
              scheduled_date_epoch_millis, source_key, split_group_id
            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, [
@@ -1475,6 +1523,7 @@ export const useFinanceStore = create((set, get) => ({
                     transaction.sourceKey ?? null,
                     splitGroupId,
                 ]);
+                transactionIdMap.set(transaction.id, nextTxId);
             }
             for (const budget of backup.budgets) {
                 const categoryId = categoryIdMap.get(budget.categoryId);
@@ -1496,6 +1545,22 @@ export const useFinanceStore = create((set, get) => ({
                     goal.isArchived ? 1 : 0,
                     goal.createdEpochMillis,
                 ]);
+            }
+            if (backup.reconciliation !== undefined) {
+                const remapped = remapReconciliationState(backup.reconciliation, {
+                    accountIdMap,
+                    transactionIdMap,
+                    transferIdMap,
+                });
+                await saveReconciliationState(remapped, { database: tx });
+            } else {
+                await clearReconciliationState({ database: tx });
+            }
+            if (backup.categoryRules !== undefined) {
+                const remappedRules = remapCategoryRules(backup.categoryRules, categoryIdMap);
+                await saveCategoryRules(remappedRules, { database: tx });
+            } else {
+                await clearCategoryRules({ database: tx });
             }
         });
         try {
@@ -1708,6 +1773,254 @@ export const useFinanceStore = create((set, get) => ({
         await get().refresh();
         return { template: target, appliedCategories, totalMinor, monthYear: targetMonthYear };
     },
+    setAccountClearedKeys: async (accountId, clearedKeys) => withMutationLock(async () => {
+        const key = String(accountId);
+        const normalizedKeys = Array.isArray(clearedKeys) ? clearedKeys : [];
+        if (!databaseRef && get().status === "ready") {
+            const current = get().reconciliationState ?? emptyReconciliationState();
+            const existing = current.accounts?.[key] ?? {
+                clearedKeys: [],
+                lastReconciledEpochMillis: null,
+                lastStatementMinor: null,
+            };
+            const nextState = {
+                ...current,
+                accounts: {
+                    ...(current.accounts ?? {}),
+                    [key]: { ...existing, clearedKeys: normalizedKeys },
+                },
+            };
+            set({ reconciliationState: nextState });
+            return nextState.accounts[key];
+        }
+        await get().ensureHydrated();
+        const database = databaseRef;
+        if (!database) {
+            throw new Error("Database is not ready.");
+        }
+        const current = await loadReconciliationState({ database });
+        const existing = current.accounts[key] ?? {
+            clearedKeys: [],
+            lastReconciledEpochMillis: null,
+            lastStatementMinor: null,
+        };
+        const nextState = {
+            ...current,
+            accounts: {
+                ...current.accounts,
+                [key]: {
+                    ...existing,
+                    clearedKeys: normalizedKeys,
+                },
+            },
+        };
+        await saveReconciliationState(nextState, { database });
+        const persisted = await loadReconciliationState({ database });
+        set({ reconciliationState: persisted });
+        return persisted.accounts[key];
+    }),
+    markAccountReconciled: async (accountId, { clearedKeys, statementMinor = null, reconciledAtEpochMillis = Date.now() } = {}) => withMutationLock(async () => {
+        const key = String(accountId);
+        if (!databaseRef && get().status === "ready") {
+            const current = get().reconciliationState ?? emptyReconciliationState();
+            const existing = current.accounts?.[key] ?? {
+                clearedKeys: [],
+                lastReconciledEpochMillis: null,
+                lastStatementMinor: null,
+            };
+            const nextState = {
+                ...current,
+                accounts: {
+                    ...(current.accounts ?? {}),
+                    [key]: {
+                        clearedKeys: Array.isArray(clearedKeys) ? clearedKeys : existing.clearedKeys,
+                        lastReconciledEpochMillis: reconciledAtEpochMillis,
+                        lastStatementMinor: Number.isSafeInteger(statementMinor) ? statementMinor : existing.lastStatementMinor,
+                    },
+                },
+            };
+            set({ reconciliationState: nextState });
+            return nextState.accounts[key];
+        }
+        await get().ensureHydrated();
+        const database = databaseRef;
+        if (!database) {
+            throw new Error("Database is not ready.");
+        }
+        const current = await loadReconciliationState({ database });
+        const existing = current.accounts[key] ?? {
+            clearedKeys: [],
+            lastReconciledEpochMillis: null,
+            lastStatementMinor: null,
+        };
+        const nextState = {
+            ...current,
+            accounts: {
+                ...current.accounts,
+                [key]: {
+                    clearedKeys: Array.isArray(clearedKeys) ? clearedKeys : existing.clearedKeys,
+                    lastReconciledEpochMillis: reconciledAtEpochMillis,
+                    lastStatementMinor: Number.isSafeInteger(statementMinor) ? statementMinor : existing.lastStatementMinor,
+                },
+            },
+        };
+        await saveReconciliationState(nextState, { database });
+        const persisted = await loadReconciliationState({ database });
+        set({ reconciliationState: persisted });
+        return persisted.accounts[key];
+    }),
+    addCategoryRule: async ({ pattern, categoryId, matchType = "CONTAINS" }) => withMutationLock(async () => {
+        await get().ensureHydrated();
+        const database = databaseRef;
+        if (database === null) {
+            throw new Error("Database is not ready.");
+        }
+        const category = get().categories.find((c) => c.id === Number(categoryId));
+        if (!category) {
+            throw new Error("Choose a valid category for this rule.");
+        }
+        const rule = createRule({
+            pattern,
+            categoryId: category.id,
+            categoryName: category.name,
+            matchType,
+        });
+        const existing = await loadCategoryRules({ database });
+        const duplicate = existing.find(
+            (r) => r.pattern === rule.pattern && r.matchType === rule.matchType && r.categoryId === rule.categoryId,
+        );
+        if (duplicate) {
+            throw new Error("A matching rule for this keyword and category already exists.");
+        }
+        const nextRules = [rule, ...existing];
+        await saveCategoryRules(nextRules, { database });
+        const persisted = await loadCategoryRules({ database });
+        set({ categoryRules: persisted });
+        return rule;
+    }),
+    deleteCategoryRule: async (ruleId) => withMutationLock(async () => {
+        await get().ensureHydrated();
+        const database = databaseRef;
+        if (database === null) {
+            throw new Error("Database is not ready.");
+        }
+        const existing = await loadCategoryRules({ database });
+        const nextRules = existing.filter((r) => r.id !== ruleId);
+        await saveCategoryRules(nextRules, { database });
+        const persisted = await loadCategoryRules({ database });
+        set({ categoryRules: persisted });
+        return true;
+    }),
+    previewCategoryRules: () => {
+        const { transactions, categories, categoryRules } = get();
+        const categoriesById = new Map(categories.map((c) => [c.id, c]));
+        const rules = categoryRules ?? [];
+        const expenseRules = rules.filter((r) => categoriesById.get(r.categoryId)?.type === "EXPENSE");
+        const incomeRules = rules.filter((r) => categoriesById.get(r.categoryId)?.type === "INCOME");
+        const expenseTxs = transactions.filter((t) => t.type === "EXPENSE");
+        const incomeTxs = transactions.filter((t) => t.type === "INCOME");
+        return [
+            ...applyRulesPreview(expenseTxs, expenseRules),
+            ...applyRulesPreview(incomeTxs, incomeRules),
+        ];
+    },
+    applyCategoryRules: async () => withMutationLock(async () => {
+        await get().ensureHydrated();
+        const database = databaseRef;
+        if (database === null) {
+            throw new Error("Database is not ready.");
+        }
+        const proposals = get().previewCategoryRules();
+        if (proposals.length === 0) {
+            return { updatedCount: 0, proposals: [] };
+        }
+        await database.transaction(async (tx) => {
+            const txRepo = new TransactionRepository(tx);
+            for (const proposal of proposals) {
+                await txRepo.update(proposal.transactionId, {
+                    categoryId: proposal.proposedCategoryId,
+                });
+            }
+        });
+        await safeRefreshAfterCommit(get, set);
+        return { updatedCount: proposals.length, proposals };
+    }),
+    payRecurringBillNow: async (ruleId, nowEpochMillis = Date.now()) => withMutationLock(async () => {
+        await get().ensureHydrated();
+        const database = databaseRef;
+        if (database === null) {
+            throw new Error("Database is not ready.");
+        }
+        const numericId = Number(ruleId);
+        if (!Number.isSafeInteger(numericId) || numericId <= 0) {
+            throw new Error("Invalid recurring bill identifier.");
+        }
+        let result = null;
+        await database.transaction(async (tx) => {
+            const recurringRepo = new RecurringRepository(tx);
+            const transactionRepo = new TransactionRepository(tx);
+            const accountRepo = new AccountRepository(tx);
+            const rule = await recurringRepo.getById(numericId);
+            if (!rule) {
+                throw new Error("Recurring bill was not found.");
+            }
+            const account = await accountRepo.getById(rule.accountId);
+            if (!account || account.isArchived) {
+                throw new Error("The account assigned to this recurring bill is archived or unavailable.");
+            }
+            const scheduledEpoch = rule.nextRunEpochMillis;
+            const anchorDay = rule.anchorDay ?? new Date(scheduledEpoch).getDate();
+            const createdTransaction = await transactionRepo.create({
+                amountMinor: rule.amountMinor,
+                type: rule.type,
+                categoryId: rule.categoryId,
+                accountId: rule.accountId,
+                dateEpochMillis: Number.isSafeInteger(nowEpochMillis) ? nowEpochMillis : Date.now(),
+                scheduledDateEpochMillis: scheduledEpoch,
+                sourceKey: `recurring:${rule.id}:${scheduledEpoch}`,
+                note: rule.note,
+                recurringRuleId: rule.id,
+            });
+            const nextRunEpochMillis = advanceNextRunEpochMillis(scheduledEpoch, rule.frequency, anchorDay);
+            const updatedRule = await recurringRepo.update(rule.id, {
+                nextRunEpochMillis,
+                anchorDay,
+            });
+            result = { transaction: createdTransaction, updatedRule };
+        });
+        await safeRefreshAfterCommit(get, set);
+        return result;
+    }),
+    snoozeRecurringBill: async (ruleId, days = 3) => withMutationLock(async () => {
+        await get().ensureHydrated();
+        const database = databaseRef;
+        if (!database) {
+            throw new Error("Database is not ready.");
+        }
+        const numericId = Number(ruleId);
+        const snoozeDays = Number(days);
+        if (!Number.isSafeInteger(numericId) || numericId <= 0) {
+            throw new Error("Invalid recurring bill identifier.");
+        }
+        if (!Number.isSafeInteger(snoozeDays) || snoozeDays < 1 || snoozeDays > 30) {
+            throw new Error("Snooze duration must be between 1 and 30 days.");
+        }
+        let updatedRule = null;
+        await database.transaction(async (tx) => {
+            const recurringRepo = new RecurringRepository(tx);
+            const rule = await recurringRepo.getById(numericId);
+            if (!rule) {
+                throw new Error("Recurring bill was not found.");
+            }
+            const baseEpoch = Math.max(rule.nextRunEpochMillis, Date.now());
+            const shiftedNextRun = baseEpoch + snoozeDays * 24 * 60 * 60 * 1000;
+            updatedRule = await recurringRepo.update(rule.id, {
+                nextRunEpochMillis: shiftedNextRun,
+            });
+        });
+        await safeRefreshAfterCommit(get, set);
+        return updatedRule;
+    }),
 }));
 export function listAccountChips(accounts) {
     const emojiByType = { CASH: "💵", CARD: "💳", EWALLET: "📱" };

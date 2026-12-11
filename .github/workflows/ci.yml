@@ -1,0 +1,50 @@
+name: MoneyMap CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  verify:
+    name: Test mobile, backend proxy, and tooling
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup Node.js 22 LTS
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+
+      - name: Check whitespace cleanliness
+        run: |
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            git diff --check "origin/${{ github.base_ref }}...HEAD"
+          else
+            git diff --check HEAD~1..HEAD
+          fi
+
+      - name: Install mobile dependencies
+        run: npm ci
+
+      - name: Run Jest unit and integration tests
+        run: npm test
+
+      - name: Run Android launcher unit tests
+        run: npm run test:android-launcher
+
+      - name: Run README HTML generator tests
+        run: node --test scripts/build-readme-page.test.mjs
+
+      - name: Install and test Cloud Run AI proxy
+        working-directory: backend/moneymap-ai
+        run: |
+          npm ci
+          npm test

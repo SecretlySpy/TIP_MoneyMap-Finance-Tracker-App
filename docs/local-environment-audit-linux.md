@@ -70,4 +70,3 @@ Expo Go is not supported (OP-SQLite + SQLCipher native). First device/emulator l
 - `.env` is gitignored; `GEMINI_API_KEY` unused until Smart Tips networking.
 - SQLCipher keys are device-generated into SecureStore, never from `.env`.
 - Do not commit keystores, EAS secrets, or `android/`/`ios/` CNG output.
-EOF

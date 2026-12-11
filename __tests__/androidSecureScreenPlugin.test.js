@@ -70,8 +70,14 @@ describe("withAndroidSecureScreen", () => {
     expect(cleaned.trim()).toBe(JAVA_ACTIVITY.trim());
   });
 
-  it("respects options and environment variable overrides", () => {
-    expect(isSecureScreenEnabled({ enabled: true })).toBe(true);
-    expect(isSecureScreenEnabled({ enabled: false })).toBe(false);
+  it("respects options, environment overrides, and EAS release profile defaults", () => {
+    expect(isSecureScreenEnabled({ enabled: true }, {})).toBe(true);
+    expect(isSecureScreenEnabled({ enabled: false }, { EAS_BUILD_PROFILE: "production" })).toBe(false);
+    expect(isSecureScreenEnabled(undefined, { EAS_BUILD_PROFILE: "production" })).toBe(true);
+    expect(isSecureScreenEnabled(undefined, { EAS_BUILD_PROFILE: "preview" })).toBe(true);
+    expect(isSecureScreenEnabled(undefined, { EAS_BUILD_PROFILE: "development" })).toBe(false);
+    expect(isSecureScreenEnabled(undefined, { EAS_BUILD_PROFILE: "production", SECURE_SCREEN_ENABLED: "false" })).toBe(false);
+    expect(isSecureScreenEnabled(undefined, { SECURE_SCREEN_ENABLED: "1" })).toBe(true);
+    expect(isSecureScreenEnabled(undefined, {})).toBe(false);
   });
 });

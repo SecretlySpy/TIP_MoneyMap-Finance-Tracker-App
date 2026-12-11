@@ -12,13 +12,17 @@ import { shiftMonthYear, spendingByCategory, computeDashboardTotals } from "./fi
  */
 export function comparePeriods(input) {
   const previousMonthYear = shiftMonthYear(input.monthYear, -1);
-  const current = computeDashboardTotals(input.accounts, input.transactions, input.monthYear);
-  const previous = computeDashboardTotals(input.accounts, input.transactions, previousMonthYear);
-  const currentSpend = spendingByCategory(input.transactions, input.categoriesById, input.monthYear);
-  const previousSpend = spendingByCategory(input.transactions, input.categoriesById, previousMonthYear);
+  const transfers = input.transfers ?? [];
+  const current = computeDashboardTotals(input.accounts, input.transactions, input.monthYear, transfers);
+  const previous = computeDashboardTotals(input.accounts, input.transactions, previousMonthYear, transfers);
+  const currentSpend = spendingByCategory(input.transactions, input.categoriesById, input.monthYear, input.accounts);
+  const previousSpend = spendingByCategory(input.transactions, input.categoriesById, previousMonthYear, input.accounts);
 
   const expenseDeltaMinor = current.expenseMinor - previous.expenseMinor;
   const incomeDeltaMinor = current.incomeMinor - previous.incomeMinor;
+  const expenseDeltaPercent = previous.expenseMinor > 0
+    ? Math.round((expenseDeltaMinor / previous.expenseMinor) * 100)
+    : null;
 
   let expenseTrend = "flat";
   if (expenseDeltaMinor > 0) expenseTrend = "up";
@@ -30,6 +34,7 @@ export function comparePeriods(input) {
     currentExpenseMinor: current.expenseMinor,
     previousExpenseMinor: previous.expenseMinor,
     expenseDeltaMinor,
+    expenseDeltaPercent,
     expenseTrend,
     currentIncomeMinor: current.incomeMinor,
     previousIncomeMinor: previous.incomeMinor,

@@ -24,6 +24,7 @@ function preferencesFromState(state) {
         : state.smartTipsConsentAccepted;
     return {
         appLockEnabled: state.appLockEnabled,
+        budgetCycle: state.budgetCycle ?? "MONTHLY",
         currencySymbol: state.currencySymbol,
         remindersEnabled: state.remindersEnabled,
         onlinePersonalizationEnabled: personalizationEnabled,
@@ -332,6 +333,10 @@ export const useUiStore = create((set, get) => ({
     },
     setThemePreference: async (theme) => {
         await updatePreferenceWithRollback(set, get, { themePreference: theme });
+    },
+    setBudgetCycle: async (cycle) => {
+        const next = cycle === "WEEKLY" || cycle === "SEMIMONTHLY" ? cycle : "MONTHLY";
+        await updatePreferenceWithRollback(set, get, { budgetCycle: next });
     },
     setupPin: async (pin) => {
         await setPin(pin);

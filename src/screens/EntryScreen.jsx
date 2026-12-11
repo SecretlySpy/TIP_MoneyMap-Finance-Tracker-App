@@ -13,6 +13,7 @@ import { accountChipLabel, categoriesForType, computeAccountBalances, toMonthYea
 import { resolveDisplayEmoji } from "../domain/services/emoji";
 import { formatMinor, parseWholePesosToMinor, updateMoneyInput } from "../domain/services/money";
 import { buildSplitTransactions, computeSplitBreakdown, formatSplitEquation, validateSplitSum } from "../domain/services/splits";
+import { matchCategoryRule } from "../domain/services/rules";
 import { extractTags } from "../domain/services/tags";
 import { listAccountChips, useFinanceStore } from "../store/financeStore";
 import { useUiStore } from "../store/uiStore";
@@ -53,6 +54,7 @@ export function EntryScreen({ navigation }) {
     const currencySymbol = useUiStore((state) => state.currencySymbol);
     const accounts = useFinanceStore((state) => state.accounts);
     const categories = useFinanceStore((state) => state.categories);
+    const categoryRules = useFinanceStore((state) => state.categoryRules) ?? [];
     const addTransaction = useFinanceStore((state) => state.addTransaction);
     const addSplitTransactions = useFinanceStore((state) => state.addSplitTransactions);
     const addAccountTransfer = useFinanceStore((state) => state.addAccountTransfer);
@@ -68,6 +70,8 @@ export function EntryScreen({ navigation }) {
     const [showNewCategory, setShowNewCategory] = useState(false);
     const [note, setNote] = useState("");
     const [showNotePrompt, setShowNotePrompt] = useState(false);
+    const [ruleSuggestedCategory, setRuleSuggestedCategory] = useState(null);
+    const hasManualCategoryRef = useRef(false);
     const [isSplitMode, setIsSplitMode] = useState(false);
     const [splits, setSplits] = useState([]);
     const [activeSplitId, setActiveSplitId] = useState(null);
@@ -146,6 +150,8 @@ export function EntryScreen({ navigation }) {
         setAmountInput(template.amount);
         if (template.note) setNote(template.note);
         if (template.category && typeCategories.some((c) => c.name === template.category)) {
+            hasManualCategoryRef.current = true;
+            setRuleSuggestedCategory(null);
             setSelectedCategory(template.category);
         }
     };
@@ -175,9 +181,33 @@ export function EntryScreen({ navigation }) {
             return;
         }
         if (!typeCategories.some((category) => category.name === selectedCategory)) {
+            hasManualCategoryRef.current = false;
+            setRuleSuggestedCategory(null);
             setSelectedCategory(first.name);
         }
     }, [typeCategories, selectedCategory]);
+
+    useEffect(() => {
+        if (transactionType === "TRANSFER" || isSplitMode || hasManualCategoryRef.current) {
+            return;
+        }
+        if (!note.trim() || categoryRules.length === 0) {
+            setRuleSuggestedCategory(null);
+            return;
+        }
+        const typeCategoryIds = new Set(typeCategories.map((c) => c.id));
+        const compatibleRules = categoryRules.filter((r) => typeCategoryIds.has(r.categoryId));
+        const matched = matchCategoryRule(note, compatibleRules);
+        if (!matched) {
+            setRuleSuggestedCategory(null);
+            return;
+        }
+        const targetCategory = typeCategories.find((c) => c.id === matched.categoryId);
+        if (targetCategory) {
+            setSelectedCategory(targetCategory.name);
+            setRuleSuggestedCategory(targetCategory.name);
+        }
+    }, [note, categoryRules, transactionType, isSplitMode, typeCategories]);
     const amountMinor = useMemo(() => {
         try {
             return parseWholePesosToMinor(amountInput);
@@ -225,6 +255,8 @@ export function EntryScreen({ navigation }) {
             );
             setSelectedCategory(categoryName);
         } else {
+            hasManualCategoryRef.current = true;
+            setRuleSuggestedCategory(null);
             setSelectedCategory(categoryName);
         }
     };
@@ -374,6 +406,8 @@ export function EntryScreen({ navigation }) {
                 setSelectedMonthYear(toMonthYear(new Date(selectedDateEpochMillis)));
             }
             if (isMountedRef.current) {
+                hasManualCategoryRef.current = false;
+                setRuleSuggestedCategory(null);
                 setAmountInput("");
                 setNote("");
                 setIsSplitMode(false);
@@ -754,6 +788,11 @@ export function EntryScreen({ navigation }) {
                 <Text style={{ color: theme.colors.sub, fontFamily: theme.fonts.regular, fontSize: theme.typeScale.label }}>
                   {note.trim()}
                 </Text>
+                {ruleSuggestedCategory ? (
+                  <Text style={{ color: theme.colors.primary, fontFamily: theme.fonts.medium, fontSize: theme.typeScale.tiny }}>
+                    {`Suggested by rule: ${ruleSuggestedCategory}`}
+                  </Text>
+                ) : null}
                 {noteTags.length > 0 ? (
                   <View style={{ flexDirection: "row", flexWrap: "wrap", gap: theme.spacing.xs }}>
                     {noteTags.map((tag) => (
@@ -990,6 +1029,8 @@ export function EntryScreen({ navigation }) {
                         )
                       );
                     }
+                    hasManualCategoryRef.current = true;
+                    setRuleSuggestedCategory(null);
                     setSelectedCategory(created.name);
                     setShowNewCategory(false);
                 }

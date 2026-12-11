@@ -1,4 +1,3 @@
-import { getBundledCampusPlaces, TIP_CAMPUS_EATS_ELEMENTS } from "../src/data/tipCampusEatsCatalog";
 import {
   TIP_QC_CAMPUS,
   assertAnonymizedEatsPayload,
@@ -112,12 +111,15 @@ describe("eatsRanking pure helpers", () => {
     expect(assertAnonymizedEatsPayload({ ...payload, latitude: 1 }).ok).toBe(false);
   });
 
-  it("ranks the bundled TIP QC catalog for offline Student Eats", () => {
-    const ranked = getBundledCampusPlaces(TIP_QC_CAMPUS, { maxDistanceM: 1500, limit: 25 });
-    expect(TIP_CAMPUS_EATS_ELEMENTS.length).toBeGreaterThanOrEqual(8);
-    expect(ranked.length).toBe(TIP_CAMPUS_EATS_ELEMENTS.length);
-    expect(ranked[0].name).toBeTruthy();
+  it("ranks sample eateries around the TIP QC campus fallback origin", () => {
+    const sampleElements = [
+      { id: 101, lat: TIP_QC_CAMPUS.latitude + 0.0005, lon: TIP_QC_CAMPUS.longitude + 0.0004, tags: { name: "Aurora Silog Canteen", amenity: "canteen" } },
+      { id: 102, lat: TIP_QC_CAMPUS.latitude + 0.0020, lon: TIP_QC_CAMPUS.longitude - 0.0010, tags: { name: "Katipunan Carinderia", amenity: "restaurant" } },
+      { id: 103, lat: TIP_QC_CAMPUS.latitude + 0.0040, lon: TIP_QC_CAMPUS.longitude + 0.0030, tags: { name: "Anonas Lugaw House", amenity: "fast_food" } },
+    ];
+    const ranked = rankPlaces(sampleElements, TIP_QC_CAMPUS, { maxDistanceM: 1500, limit: 25 });
+    expect(ranked).toHaveLength(3);
+    expect(ranked[0].name).toBe("Aurora Silog Canteen");
     expect(ranked.every((place) => place.distanceM <= 1500)).toBe(true);
-    expect(ranked.some((place) => /canteen|carinderia|silog|lugaw/i.test(place.name))).toBe(true);
   });
 });

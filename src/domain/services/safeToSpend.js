@@ -61,6 +61,45 @@ function projectedRecurring(rule, postedRuns, bounds) {
   return { count, minor };
 }
 
+export function computeBudgetCyclePacing({ safeMinor, monthYear, budgetCycle = "MONTHLY", nowEpochMillis = Date.now() }) {
+  const bounds = monthBounds(monthYear);
+  const normalizedCycle = budgetCycle === "WEEKLY" || budgetCycle === "SEMIMONTHLY" ? budgetCycle : "MONTHLY";
+  const daysInMonth = new Date(bounds.year, bounds.monthIndex + 1, 0).getDate();
+  const nowDate = new Date(nowEpochMillis);
+  const isCurrentMonth = nowDate.getFullYear() === bounds.year && nowDate.getMonth() === bounds.monthIndex;
+  const isPastMonth = nowEpochMillis > bounds.end;
+  const currentDay = isCurrentMonth ? nowDate.getDate() : (isPastMonth ? daysInMonth : 1);
+  const daysLeftInMonth = Math.max(1, daysInMonth - currentDay + 1);
+
+  let daysLeftInCycle = daysLeftInMonth;
+  let cycleLabel = "this month";
+  if (normalizedCycle === "SEMIMONTHLY") {
+    const cycleEndDay = currentDay <= 15 ? 15 : daysInMonth;
+    daysLeftInCycle = Math.max(1, Math.min(daysLeftInMonth, cycleEndDay - currentDay + 1));
+    cycleLabel = currentDay <= 15 ? "this half-month (1–15)" : `this half-month (16–${daysInMonth})`;
+  } else if (normalizedCycle === "WEEKLY") {
+    const refDayOfWeek = isCurrentMonth ? nowDate.getDay() : 0; // Sunday=0..Saturday=6
+    const daysToWeekEnd = 7 - refDayOfWeek;
+    daysLeftInCycle = Math.max(1, Math.min(daysLeftInMonth, daysToWeekEnd));
+    cycleLabel = "this week";
+  }
+
+  const positiveSafe = Math.max(0, safeMinor);
+  const cycleAllowanceMinor = normalizedCycle === "MONTHLY"
+    ? positiveSafe
+    : Math.round((positiveSafe * daysLeftInCycle) / daysLeftInMonth);
+  const dailyPaceMinor = Math.floor(positiveSafe / daysLeftInMonth);
+
+  return {
+    budgetCycle: normalizedCycle,
+    cycleLabel,
+    daysLeftInCycle,
+    daysLeftInMonth,
+    cycleAllowanceMinor,
+    dailyPaceMinor,
+  };
+}
+
 /**
  * Pure Safe-to-Spend: remaining budgets − upcoming recurring − goal reserves.
  * All values integer minor units.
@@ -72,6 +111,7 @@ function projectedRecurring(rule, postedRuns, bounds) {
  *   recurringRules: object[],
  *   goals: object[],
  *   monthYear: string,
+ *   budgetCycle?: "MONTHLY" | "SEMIMONTHLY" | "WEEKLY",
  *   nowEpochMillis?: number,
  * }} input
  */
@@ -125,6 +165,13 @@ export function computeSafeToSpend(input) {
     state = "comfortable";
   }
 
+  const pacing = computeBudgetCyclePacing({
+    safeMinor,
+    monthYear: input.monthYear,
+    budgetCycle: input.budgetCycle ?? "MONTHLY",
+    nowEpochMillis: input.nowEpochMillis ?? Date.now(),
+  });
+
   return {
     remainingBudgetsMinor,
     upcomingRecurringMinor,
@@ -134,5 +181,6 @@ export function computeSafeToSpend(input) {
     safeMinor,
     overCommittedMinor,
     state,
+    ...pacing,
   };
 }

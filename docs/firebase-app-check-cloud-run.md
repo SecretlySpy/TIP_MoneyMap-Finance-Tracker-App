@@ -2,13 +2,13 @@
 
 ## 1. Overview & Architecture
 
-MoneyMap is an **offline-first personal finance tracker**. Transactions, budgets, accounts, recurring rules, reports, and campus food catalogs remain 100% operational on-device without internet connectivity.
+MoneyMap is an **offline-first personal finance tracker**. Transactions, accounts, transfers, splits, budgets, recurring rules, goals, and reports remain 100% operational on-device without internet connectivity.
 
-Optional Gemini AI personalization is available for **Smart Tips** and **Student Eats Near Me**. To protect user privacy and project quotas:
+Optional **Online Personalization** powers **Smart Tips** recommendations and **Student Eats Near Me** (live Google Places API (New) discovery on native Google Maps + grounded Gemini meal recommendations). To protect user privacy and project quotas:
 - **No Gemini credentials** are ever bundled with the mobile client.
-- Outbound requests pass through a stateless **Google Cloud Run proxy**.
-- **Firebase App Check** attests that requests originate from a legitimate, untampered build of MoneyMap before the proxy queries Gemini.
-- Only **anonymized summaries** (never raw transactions, notes, or coordinates) are transmitted.
+- Outbound AI and Places requests pass through a stateless **Google Cloud Run proxy** (`/v1/smart-tips`, `/v1/eats-tips`, `/v1/places-nearby`, `/health`).
+- **Firebase App Check** attests that requests originate from a legitimate, untampered build of MoneyMap before the proxy queries Gemini or Places.
+- Only **anonymized whole-peso summaries** (`PHP_WHOLE_PESOS_V2`, never raw transactions, notes, or coordinates) are transmitted to Gemini. Student Eats place results use a 10-minute in-memory session cache only (no offline DB persistence, per Google Maps Platform ToS).
 
 ```mermaid
 sequenceDiagram
@@ -31,7 +31,7 @@ sequenceDiagram
     Gemini-->>Proxy: Return JSON Tips
     Proxy-->>App: Return Sanitized Tips Array
     App->>User: Display Online Recommendations (✨)
-    Note over App: Fall back to offline rules if any network or quota error occurs
+    Note over App: Show unavailable/retry state if any network or quota error occurs (local budget overview stays offline)
 ```
 
 ---
@@ -45,7 +45,7 @@ sequenceDiagram
 | **App Check Provider** | Play Integrity (Release) / Debug (Development) | Registered in Firebase Console |
 | **Cloud Run Service Account** | `moneymap-ai-run@project-50d13184-689a-4396-ab2.iam.gserviceaccount.com` | Granted `Secret Manager Secret Accessor` on `moneymap-gemini-key` |
 | **Secret Manager Secret** | `moneymap-gemini-key:1` | Holds Gemini API key from Archim-Gemini-Default-Project |
-| **Allowed Models** | `gemini-3.5-flash-lite`, `gemini-1.5-flash` | Free Tier only; paid models strictly blocked |
+| **Allowed Models** | `gemini-3.5-flash-lite`, `gemini-1.5-flash`, `gemini-1.5-flash-8b` | Free Tier only; paid models strictly blocked |
 | **Budget & Spend Control** | $1 monthly budget alert + max 1 Cloud Run instance | Enforced to prevent trial credit consumption |
 
 ---
@@ -59,15 +59,23 @@ Per `AGENTS.md` and Google Cloud security standards, `/google-services.json` is 
 ```
 Never commit API keys, service account JSON files, keystores, or debug tokens to version control.
 
-### B. Dynamic Expo Config ([app.config.js](file:///home/kakashi70-0/Documents/GitHub/TIP_MoneyMap-Finance-Tracker-App/app.config.js))
-Expo dynamically incorporates `@react-native-firebase/app` and `@react-native-firebase/app-check` plugins and links the native Google Services configuration:
+### B. Dynamic Expo Config ([app.config.js](../app.config.js))
+Expo loads `.env` via `dotenv`, incorporates `@react-native-firebase/app` and `@react-native-firebase/app-check` plugins, links `./google-services.json`, and wires the Android Google Maps API key:
 ```javascript
+require("dotenv").config();
+
 module.exports = ({ config }) => {
   return {
     ...config,
     android: {
       ...(config.android ?? {}),
       googleServicesFile: "./google-services.json",
+      config: {
+        ...(config.android?.config ?? {}),
+        googleMaps: {
+          apiKey: process.env.EXPO_PUBLIC_GOOGLE_MAPS_API_KEY || process.env.GOOGLE_MAPS_API_KEY || "",
+        },
+      },
     },
     plugins: [
       ...(config.plugins ?? []),
@@ -85,36 +93,37 @@ module.exports = ({ config }) => {
 
 ## 4. Mobile Implementation
 
-### A. App Check Token Provider ([src/remote/firebaseAppCheck.js](file:///home/kakashi70-0/Documents/GitHub/TIP_MoneyMap-Finance-Tracker-App/src/remote/firebaseAppCheck.js))
+### A. App Check Token Provider ([src/remote/firebaseAppCheck.js](../src/remote/firebaseAppCheck.js))
 - Uses `@react-native-firebase/app-check` modular v27 API.
 - Configures `debug` provider in `__DEV__` and `playIntegrity` in production builds.
 - Enables `isTokenAutoRefreshEnabled: true` for automatic background renewal.
 - Supports `getMoneyMapAppCheckToken(forceRefresh = false)` with single-lifecycle promise memoization and controlled retry.
 
-### B. AI Proxy Client ([src/remote/aiProxyClient.js](file:///home/kakashi70-0/Documents/GitHub/TIP_MoneyMap-Finance-Tracker-App/src/remote/aiProxyClient.js))
+### B. AI Proxy Client ([src/remote/aiProxyClient.js](../src/remote/aiProxyClient.js))
 - Enforces strict fail-closed security: requires `enabled === true`, `consentAccepted === true`, and a valid token.
+- Covers `/v1/smart-tips`, `/v1/eats-tips`, and `/v1/places-nearby`.
 - Includes automatic retry with `forceRefresh = true` on HTTP 401 responses to recover from expired tokens.
 - Enforces a 12-second abort timeout.
 - Helper `isAiProxyConfigured()` verifies both the HTTPS backend URL and provider registration.
 
-### C. Application Entry Hook ([App.js](file:///home/kakashi70-0/Documents/GitHub/TIP_MoneyMap-Finance-Tracker-App/App.js))
+### C. Application Entry Hook ([App.js](../App.js))
 - Registers the App Check provider before mounting the application root.
 - Uses dynamic `await import("./src/remote/firebaseAppCheck")` so native Firebase SDK loading is lazy and decoupled until a token is requested.
 
-### D. UI State Indicators ([src/screens/SmartTipsScreen.jsx](file:///home/kakashi70-0/Documents/GitHub/TIP_MoneyMap-Finance-Tracker-App/src/screens/SmartTipsScreen.jsx))
-Accurately differentiates all 6 online and offline states:
+### D. UI State Indicators ([src/screens/SmartTipsScreen.jsx](../src/screens/SmartTipsScreen.jsx))
+Differentiates all online/local states while keeping the monthly budget overview card 100% offline:
 1. **Online recommendations available (✨):** AI suggestions loaded successfully.
 2. **Connecting to online personalization (⏳):** Request in flight.
-3. **Online personalization disabled (📱):** Toggle off or consent unconfirmed.
-4. **Online personalization not configured (⚙️):** Enabled but backend URL or provider missing.
-5. **Online service unavailable (⚠️):** Server/quota error; offline rules displayed.
-6. **Offline recommendations available (📱):** Standard offline rule-based recommendations.
+3. **Online personalization disabled (📱):** Toggle off or consent unconfirmed (recommendation cards hidden).
+4. **Peso tips only (₱):** Non-`₱` display currency selected (online AI endpoints are PHP-only).
+5. **Online personalization not configured (⚙️):** Enabled but backend URL or provider missing.
+6. **Online service unavailable (⚠️):** Server/quota/network error; displays retry prompt (no fabricated offline AI cards).
 
 ---
 
 ## 5. Google Cloud Run Backend
 
-Located in [backend/moneymap-ai/](file:///home/kakashi70-0/Documents/GitHub/TIP_MoneyMap-Finance-Tracker-App/backend/moneymap-ai/).
+Located in [backend/moneymap-ai/](../backend/moneymap-ai/).
 
 ### Deployment Command
 ```bash
@@ -134,9 +143,9 @@ gcloud run deploy moneymap-ai-proxy \
 
 ### Server Safeguards
 - **App Check Verification & App ID Check:** Token validated via `firebase-admin/app-check`. When `EXPECTED_FIREBASE_APP_ID` is set, requests from any other app in the same Firebase project are rejected with HTTP 403 (`unauthorized_app`).
-- **Free Tier Whitelist:** `ALLOWED_FREE_TIER_MODELS` strictly whitelists `gemini-3.5-flash-lite` and `gemini-1.5-flash`. Paid or unlisted models are rejected with 503.
-- **Per-Client Rate Limiter:** 8 requests per minute per verified application ID and client IP (`${appId}:${clientIp}`). Prevents a single client from exhausting rate limits for other users.
-- **Payload Validation:** Enforces strict limits on arrays, string lengths, and minor currency amounts. Rejecting transactions, notes, or coordinates with 422.
+- **Free Tier Whitelist:** `ALLOWED_FREE_TIER_MODELS` strictly whitelists `gemini-3.5-flash-lite`, `gemini-1.5-flash`, and `gemini-1.5-flash-8b`. Paid or unlisted models are rejected with 503.
+- **Dual-Layer Rate Limiter:** Enforces **8 requests/min** per verified client (`${appId}:${clientIp}`) plus **60 requests/min** at the app/container level (`__app__:${appId}`) with IP regex sanitization and TTL cleanup to block `X-Forwarded-For` spoofing.
+- **Payload Validation:** Enforces contract v2 (`contractVersion: 2`, `moneyUnit: "PHP_WHOLE_PESOS_V2"`, whole Philippine pesos) on AI endpoints and bounded coordinates/radius on `/v1/places-nearby`. Rejects legacy centavo fields, transactions, notes, or coordinates in AI payloads with 422, and rejects numeric claims inside AI prose with 503.
 - **Cost & Quota Safeguards:** Bounded to 1 instance (`--max-instances 1`) with $1 monthly budget alert. Note: Budget alerts notify administrators of spend, but do not automatically terminate active instances.
 
 ---
@@ -145,14 +154,14 @@ gcloud run deploy moneymap-ai-proxy \
 
 ### Running Automated Tests
 ```bash
-# Mobile test suite (65 suites, 470 tests)
+# Mobile test suite (68 suites, 500 tests last verified on 2026-10-29)
 npm test
 
 # Android launcher environment check
 npm run test:android-launcher
 npm run android:check
 
-# Backend proxy test suite (8 tests)
+# Backend proxy test suite (15 tests)
 cd backend/moneymap-ai && npm test
 ```
 

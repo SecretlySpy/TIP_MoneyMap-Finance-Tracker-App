@@ -3,7 +3,9 @@ import { Alert, Pressable, TextInput, View } from "react-native";
 import { AppText as Text } from "../components/AppText";
 import { PrimaryButton } from "../components/Buttons";
 import { ScreenContainer } from "../components/ScreenContainer";
+import { TextPromptModal } from "../components/TextPromptModal";
 import { parseBackup, parsePastedTransactionsCsv } from "../services/dataTransfer";
+import { decryptBackup, isEncryptedBackupText } from "../services/encryptedBackup";
 import { buildImportSourceKey, fingerprintImportContent } from "../services/importFile";
 import { useFinanceStore } from "../store/financeStore";
 import { useUiStore } from "../store/uiStore";
@@ -32,9 +34,11 @@ export function PasteImportScreen({ navigation, route }) {
     const refreshFinance = useFinanceStore((state) => state.refresh);
     const [text, setText] = useState("");
     const [busy, setBusy] = useState(false);
+    const [passphraseModalVisible, setPassphraseModalVisible] = useState(false);
+    const [decrypting, setDecrypting] = useState(false);
     const title = mode === "backup" ? "Restore from backup" : "Import CSV";
     const helper = mode === "backup"
-        ? "Paste a MoneyMap JSON backup below. This replaces local finance data."
+        ? "Paste a MoneyMap JSON backup (plaintext or encrypted) below. This replaces local finance data."
         : "Paste CSV rows with header: date,type,amount,category,account,note";
     const retryLedgerRefresh = async () => {
         setBusy(true);
@@ -106,6 +110,41 @@ export function PasteImportScreen({ navigation, route }) {
             setBusy(false);
         }
     };
+    const confirmBackupRestore = (backup) => {
+        // Restore replaces finance tables, so confirm the exact scope before the write.
+        const counts = [
+            `${backup.transactions.length} transaction${backup.transactions.length === 1 ? "" : "s"}`,
+            `${backup.budgets.length} budget${backup.budgets.length === 1 ? "" : "s"}`,
+            `${backup.recurringRules.length} bill${backup.recurringRules.length === 1 ? "" : "s"}`,
+            `${backup.goals.length} goal${backup.goals.length === 1 ? "" : "s"}`,
+        ].join(", ");
+        Alert.alert(
+            "Replace all local data?",
+            `This replaces every transaction, budget, bill, category, account, and savings goal on this device with ${counts} from the backup. MoneyMap keeps one pre-restore snapshot on this device for a single undo.`,
+            [
+                { text: "Cancel", style: "cancel" },
+                {
+                    text: "Replace",
+                    style: "destructive",
+                    onPress: () => { void runRestore(backup); },
+                },
+            ],
+        );
+    };
+    const handleDecryptConfirm = async (passphrase) => {
+        setDecrypting(true);
+        try {
+            const backup = await decryptBackup(text, passphrase);
+            setPassphraseModalVisible(false);
+            confirmBackupRestore(backup);
+        }
+        catch (error) {
+            Alert.alert("Decryption failed", error instanceof Error ? error.message : "Could not decrypt backup.");
+        }
+        finally {
+            setDecrypting(false);
+        }
+    };
     const handleImport = async () => {
         if (text.trim().length === 0) {
             Alert.alert("Nothing to import", "Paste data first.");
@@ -114,27 +153,14 @@ export function PasteImportScreen({ navigation, route }) {
         setBusy(true);
         try {
             if (mode === "backup") {
+                if (isEncryptedBackupText(text)) {
+                    setBusy(false);
+                    setPassphraseModalVisible(true);
+                    return;
+                }
                 const backup = parseBackup(text);
-                // Restore replaces finance tables, so confirm the exact scope before the write.
-                const counts = [
-                    `${backup.transactions.length} transaction${backup.transactions.length === 1 ? "" : "s"}`,
-                    `${backup.budgets.length} budget${backup.budgets.length === 1 ? "" : "s"}`,
-                    `${backup.recurringRules.length} bill${backup.recurringRules.length === 1 ? "" : "s"}`,
-                    `${backup.goals.length} goal${backup.goals.length === 1 ? "" : "s"}`,
-                ].join(", ");
                 setBusy(false);
-                Alert.alert(
-                    "Replace all local data?",
-                    `This replaces every transaction, budget, bill, category, account, and savings goal on this device with ${counts} from the backup. MoneyMap keeps one pre-restore snapshot on this device for a single undo.`,
-                    [
-                        { text: "Cancel", style: "cancel" },
-                        {
-                            text: "Replace",
-                            style: "destructive",
-                            onPress: () => { void runRestore(backup); },
-                        },
-                    ],
-                );
+                confirmBackupRestore(backup);
                 return;
             }
             const fingerprint = await fingerprintImportContent(text);
@@ -226,5 +252,17 @@ export function PasteImportScreen({ navigation, route }) {
       <PrimaryButton disabled={busy} onPress={() => void handleImport()}>
         {busy ? "Importing…" : mode === "backup" ? "Restore backup" : "Import CSV"}
       </PrimaryButton>
+      <TextPromptModal
+        busy={decrypting}
+        confirmLabel="Decrypt & Continue"
+        maxLength={128}
+        message="This MoneyMap backup is encrypted. Enter its passphrase to unlock and review restore details."
+        onCancel={() => setPassphraseModalVisible(false)}
+        onConfirm={(passphrase) => void handleDecryptConfirm(passphrase)}
+        placeholder="Backup passphrase"
+        secureTextEntry
+        title="Unlock encrypted backup"
+        visible={passphraseModalVisible}
+      />
     </ScreenContainer>);
 }

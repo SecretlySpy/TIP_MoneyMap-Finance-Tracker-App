@@ -16,6 +16,7 @@ export function TextPromptModal({
   onCancel,
   onConfirm,
   placeholder,
+  secureTextEntry = false,
   title,
   visible,
 }) {
@@ -85,6 +86,8 @@ export function TextPromptModal({
             </Text>
           ) : null}
           <TextInput
+            autoCapitalize={secureTextEntry ? "none" : undefined}
+            autoCorrect={!secureTextEntry}
             autoFocus
             editable={!isActionDisabled}
             keyboardType={keyboardType}
@@ -92,6 +95,7 @@ export function TextPromptModal({
             onChangeText={setValue}
             placeholder={placeholder}
             placeholderTextColor={theme.colors.sub}
+            secureTextEntry={secureTextEntry}
             style={{
               borderColor: theme.colors.outline,
               borderRadius: theme.radii.row,

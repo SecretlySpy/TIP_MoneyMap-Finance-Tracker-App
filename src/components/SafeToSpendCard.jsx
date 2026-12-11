@@ -31,6 +31,10 @@ export function SafeToSpendCard({
   goalReservesMinor,
   goalReserveCount = 0,
   overCommittedMinor,
+  budgetCycle = "MONTHLY",
+  cycleLabel = null,
+  cycleAllowanceMinor = null,
+  dailyPaceMinor = null,
   reminderText = null,
   onReminderPress,
 }) {
@@ -89,6 +93,11 @@ export function SafeToSpendCard({
       >
         {state === "unset" ? "—" : money(Math.max(0, safeMinor))}
       </Text>
+      {state !== "unset" && safeMinor > 0 && budgetCycle !== "MONTHLY" && cycleAllowanceMinor !== null && cycleLabel ? (
+        <Text style={{ color: theme.colors.primary, fontFamily: theme.fonts.medium, fontSize: theme.typeScale.small }}>
+          {`${budgetCycle === "WEEKLY" ? "Weekly" : "Semi-monthly"} pace: ${money(cycleAllowanceMinor)} for ${cycleLabel}${dailyPaceMinor ? ` (~${money(dailyPaceMinor)}/day)` : ""}`}
+        </Text>
+      ) : null}
       {state === "unset" ? (
         <Text style={{ color: theme.colors.sub, fontFamily: theme.fonts.regular, fontSize: theme.typeScale.small }}>
           Add a monthly budget and this shows what is left to spend.

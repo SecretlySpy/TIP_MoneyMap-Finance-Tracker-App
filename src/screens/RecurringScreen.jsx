@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Alert, Pressable, TextInput, View } from "react-native";
 import { AppText as Text } from "../components/AppText";
 import { BottomSheet } from "../components/BottomSheet";
@@ -36,8 +36,17 @@ export function RecurringScreen({ navigation }) {
   const addRecurringBill = useFinanceStore((state) => state.addRecurringBill);
   const updateRecurringRule = useFinanceStore((state) => state.updateRecurringRule);
   const deleteRecurringById = useFinanceStore((state) => state.deleteRecurringById);
+  const payRecurringBillNow = useFinanceStore((state) => state.payRecurringBillNow);
+  const snoozeRecurringBill = useFinanceStore((state) => state.snoozeRecurringBill);
 
   const [busy, setBusy] = useState(false);
+  const isMountedRef = useRef(true);
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, []);
   const [isAddOpen, setIsAddOpen] = useState(false);
   const [step, setStep] = useState(null); // rename | editAmount | editDue
 
@@ -525,15 +534,14 @@ export function RecurringScreen({ navigation }) {
         />
       ) : (
         bills.map((bill) => (
-          <Pressable
-            key={bill.id}
-            accessibilityHint="Long press to rename, edit amount or due date, or delete"
-            accessibilityLabel={bill.name}
-            accessibilityRole="button"
-            delayLongPress={350}
-            onLongPress={() => openBillActions(bill)}
-          >
-            <SectionCard padding={theme.spacing.lg} style={{ gap: theme.spacing.md, minHeight: theme.sizes.billCard }}>
+          <SectionCard key={bill.id} padding={theme.spacing.lg} style={{ gap: theme.spacing.md, minHeight: theme.sizes.billCard }}>
+            <Pressable
+              accessibilityHint="Long press to rename, edit amount or due date, or delete"
+              accessibilityLabel={bill.name}
+              accessibilityRole="button"
+              delayLongPress={350}
+              onLongPress={() => openBillActions(bill)}
+            >
               <View style={{ alignItems: "center", flexDirection: "row", gap: theme.spacing.md }}>
                 <View
                   style={{
@@ -561,6 +569,16 @@ export function RecurringScreen({ navigation }) {
                   {formatMinor(bill.amountMinor, { currencySymbol, showCents: false })}
                 </Text>
               </View>
+            </Pressable>
+            <View
+              style={{
+                alignItems: "center",
+                flexDirection: "row",
+                flexWrap: "wrap",
+                gap: theme.spacing.sm,
+                justifyContent: "space-between",
+              }}
+            >
               <View
                 style={{
                   alignSelf: "flex-start",
@@ -581,8 +599,84 @@ export function RecurringScreen({ navigation }) {
                     : "Reminders off"}
                 </Text>
               </View>
-            </SectionCard>
-          </Pressable>
+
+              {bill.isActive ? (
+                <View style={{ alignItems: "center", flexDirection: "row", gap: theme.spacing.sm }}>
+                  <Pressable
+                    accessibilityLabel={`Snooze ${bill.name} 3 days`}
+                    accessibilityRole="button"
+                    disabled={busy}
+                    onPress={() => {
+                      if (typeof snoozeRecurringBill !== "function") return;
+                      setBusy(true);
+                      void snoozeRecurringBill(Number(bill.id), 3)
+                        .then(() => {
+                          if (isMountedRef.current) {
+                            Alert.alert("Snoozed", `${bill.name} moved forward by 3 days.`);
+                          }
+                        })
+                        .catch((error) => {
+                          if (isMountedRef.current) {
+                            Alert.alert("Snooze failed", error instanceof Error ? error.message : "Could not snooze bill.");
+                          }
+                        })
+                        .finally(() => {
+                          if (isMountedRef.current) setBusy(false);
+                        });
+                    }}
+                    style={{
+                      borderColor: theme.colors.outline,
+                      borderRadius: theme.radii.chip,
+                      borderWidth: 1,
+                      justifyContent: "center",
+                      minHeight: 44,
+                      paddingHorizontal: theme.spacing.md,
+                    }}
+                  >
+                    <Text style={{ color: theme.colors.sub, fontFamily: theme.fonts.medium, fontSize: theme.typeScale.small }}>
+                      Snooze 3d
+                    </Text>
+                  </Pressable>
+                  <Pressable
+                    accessibilityLabel={`Mark ${bill.name} paid now`}
+                    accessibilityRole="button"
+                    disabled={busy}
+                    onPress={() => {
+                      if (typeof payRecurringBillNow !== "function") return;
+                      setBusy(true);
+                      void payRecurringBillNow(Number(bill.id))
+                        .then(() => {
+                          if (isMountedRef.current) {
+                            Alert.alert("Bill Paid", `Recorded ${bill.name} and advanced its next due date.`);
+                          }
+                        })
+                        .catch((error) => {
+                          if (isMountedRef.current) {
+                            Alert.alert("Payment failed", error instanceof Error ? error.message : "Could not record payment.");
+                          }
+                        })
+                        .finally(() => {
+                          if (isMountedRef.current) setBusy(false);
+                        });
+                    }}
+                    style={{
+                      backgroundColor: theme.colors.tint,
+                      borderColor: theme.colors.primary,
+                      borderRadius: theme.radii.chip,
+                      borderWidth: 1,
+                      justifyContent: "center",
+                      minHeight: 44,
+                      paddingHorizontal: theme.spacing.md,
+                    }}
+                  >
+                    <Text style={{ color: theme.colors.primary, fontFamily: theme.fonts.bold, fontSize: theme.typeScale.small }}>
+                      Mark paid
+                    </Text>
+                  </Pressable>
+                </View>
+              ) : null}
+            </View>
+          </SectionCard>
         ))
       )}
 

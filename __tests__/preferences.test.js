@@ -18,6 +18,7 @@ describe("preferences", () => {
             themePreference: "dark",
         })).toEqual({
             appLockEnabled: true,
+            budgetCycle: "MONTHLY",
             currencySymbol: "$",
             remindersEnabled: false,
             onlinePersonalizationEnabled: false,
@@ -26,6 +27,9 @@ describe("preferences", () => {
             smartTipsConsentAccepted: false,
             themePreference: "dark",
         });
+        expect(normalizePreferences({ budgetCycle: "WEEKLY" }).budgetCycle).toBe("WEEKLY");
+        expect(normalizePreferences({ budgetCycle: "SEMIMONTHLY" }).budgetCycle).toBe("SEMIMONTHLY");
+        expect(normalizePreferences({ budgetCycle: "INVALID" }).budgetCycle).toBe("MONTHLY");
         expect(normalizePreferences({ smartTipsEnabled: true }).onlinePersonalizationEnabled).toBe(true);
         expect(normalizePreferences({ smartTipsEnabled: true }).smartTipsEnabled).toBe(true);
         expect(normalizePreferences({ onlinePersonalizationEnabled: true }).smartTipsEnabled).toBe(true);

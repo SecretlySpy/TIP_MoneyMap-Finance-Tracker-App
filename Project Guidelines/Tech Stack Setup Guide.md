@@ -15,15 +15,17 @@
 | Design assets and charts | React Native SVG / SVG Transformer | `15.12.1` / `^1.5.3` | Render the exact Figma tab exports and the dashboard donut locally |
 | Deterministic asset generation | Sharp | `0.35.3` development-only | Rasterize the exact Home SVG geometry into the Expo splash PNG |
 | Typography and launch | Expo Font / Roboto / Splash Screen | `~14.0.12` / `^0.4.3` / `~31.0.13` | Bundle three approved font weights and hold the native surface until they load |
-| Navigation | React Navigation | 7.x | Typed native stack and bottom tabs |
+| Navigation | React Navigation | 7.x | Native stack and four-tab bottom navigation |
 | Visual state | Zustand | `^5.0.14` | App/UI preferences + finance snapshot orchestration |
-| Encrypted database | OP-SQLite / SQLCipher | OP-SQLite `^17.1.3` with `sqlcipher: true` | Offline relational storage encrypted at rest |
+| Encrypted database | OP-SQLite / SQLCipher | OP-SQLite `^17.1.3` with `sqlcipher: true` | Offline relational storage encrypted at rest (schema v9, 10 tables) |
 | Key generation/storage | Expo Crypto / SecureStore | `~15.0.9` / `~15.0.8` | Generate a 256-bit key and protect it with Android Keystore |
 | Background / reminders | expo-background-task / expo-notifications / expo-task-manager | Expo 54-compatible | Recurring catch-up + local bill reminders |
-| App lock | expo-local-authentication | Expo 54-compatible | Biometrics with PIN fallback |
+| App lock | expo-local-authentication | Expo 54-compatible | Biometrics with PIN fallback + device-authenticated recovery |
+| Maps & location | react-native-maps / expo-location | `^1.20.1` / `~19.0.8` | Native Android Google Maps tiles + optional foreground location (defaults to TIP QC campus if denied) |
+| App attestation | @react-native-firebase/app & app-check | `^27.0.0` | Firebase App Check (`playIntegrity` release / `debug` in `__DEV__`) for Cloud Run proxy |
 | Import | papaparse / xlsx / expo-document-picker / expo-file-system | `xlsx@0.20.3` from integrity-pinned SheetJS CDN tarball; other versions in `package.json` | CSV + Excel migration import; vendor-CDN dependency is not comprehensively assessed by npm audit |
-| Optional HTTPS | `src/remote/smartTipsClient.js`, `placesClient.js`, `eatsTipsClient.js` | Cloud Run proxy endpoint via `EXPO_PUBLIC_MONEYMAP_AI_URL`, Maps API key via `GOOGLE_MAPS_API_KEY` (loaded by `app.config.js` via dotenv), Gemini key via EAS secrets / extra; offline finance tips and the bundled Student Eats catalog always remain available |
-| Tests | Jest Expo / RNTL / better-sqlite3 | `~54.0.18` / `^14.0.1` / `^12.11.1` | 68 suites / 500 tests on 2026-10-29: SQL, transfers, money, tips, import, lock, store, UI, Student Eats offline catalog, power tools, and integration |
+| Optional HTTPS | `src/remote/` (`aiProxyClient`, `firebaseAppCheck`, `smartTipsClient`, `placesClient`, `eatsTipsClient`) | Stateless Cloud Run proxy (`backend/moneymap-ai`) via `EXPO_PUBLIC_MONEYMAP_AI_URL`; native Maps key via `EXPO_PUBLIC_GOOGLE_MAPS_API_KEY` / `GOOGLE_MAPS_API_KEY` (loaded by `app.config.js` via `dotenv`); `GEMINI_API_KEY` stays server-side in Google Secret Manager (never bundled in mobile `.env` or EAS extras) |
+| Tests | Jest Expo / RNTL / better-sqlite3 | `~54.0.18` / `^14.0.1` / `^12.11.1` | 68 suites / 500 tests verified on 2026-10-29 (+ 15 backend proxy tests in `backend/moneymap-ai/test/handler.test.cjs` + launcher tests in `scripts/run-android.test.mjs`) |
 | Package manager | npm | 10 or newer (verified `10.9.8`) | Dependency installation and scripts |
 | Android tooling | Android SDK cmdline-tools / Studio, JDK | SDK platform 35, build-tools 35, NDK 27.1, Emulator, JDK 21 | API 26+ emulator/device builds; Java 25+ is unsupported by this Gradle stack |
 
@@ -35,14 +37,14 @@
 flowchart TD
   A[Native splash and local fonts] --> B[Encrypted DatabaseGate]
   B --> C[financeStore ensureHydrated]
-  C --> D[Typed native stack]
+  C --> D[Native stack navigator]
   D --> E[Four-tab navigator]
   E --> F[Figma-aligned live screens]
   F --> G[Shared component and semantic tokens]
   F --> H[Integer money formatter]
   F --> I[financeView mappers]
   F --> J[Zustand financeStore]
-  J --> K[Typed repositories]
+  J --> K[Repositories]
   K --> L[OP-SQLite and SQLCipher]
   M[Expo SecureStore] -->|256-bit key| L
 ```
@@ -76,21 +78,21 @@ sequenceDiagram
     Store->>Key: Store 32 random bytes as hexadecimal
   end
   Store->>DB: Open encrypted moneymap.sqlite
-  DB->>DB: Apply migration 1 in a transaction
+  DB->>DB: Apply migrations 1..9 in transactions
   DB->>DB: Seed accounts and categories
-  Store->>DB: Load accounts categories transactions transfers budgets recurring goals
+  Store->>DB: Load accounts categories transactions transactionGroups transfers budgets recurring goals
   Store-->>Gate: Ready snapshot
 ```
 
 ## Before starting on any operating system
 
 1. Install Git, Node.js 22 LTS, npm, JDK 21, and the Android SDK (Android Studio or command-line tools). Do not use Java 25+ with this Expo SDK 54/Gradle build.
-2. Install Android SDK Platform 35, Build-Tools 35, Platform-Tools, NDK 27.1.12297006, CMake 3.22.1, Emulator, and `system-images;android-35;google_apis;x86_64`. Create AVD `MoneyMap_VSCode_API_35` (Pixel 6 / Google APIs x86_64).
+2. Install Android SDK Platform 35, Build-Tools 35, Platform-Tools, NDK 27.1.12297006, CMake 3.22.1, Emulator, and `system-images;android-35;google_apis;x86_64`. Create AVD `MoneyMap_API_35` (preferred by `scripts/emulator.mjs`, Pixel 8) or `MoneyMap_VSCode_API_35` (legacy VS Code task fallback).
 3. Clone the repository and enter its directory.
-4. Copy `.env.example` to `.env`. `GEMINI_API_KEY` is documented for EAS/extra configuration; `app.config.js` does not bundle it. Offline tips work without it.
+4. Copy `.env.example` to `.env` and set `EXPO_PUBLIC_MONEYMAP_AI_URL` and `EXPO_PUBLIC_GOOGLE_MAPS_API_KEY` (or `GOOGLE_MAPS_API_KEY`). Never put `GEMINI_API_KEY` in mobile `.env` or EAS extras—keep it in Google Secret Manager for `backend/moneymap-ai`. Core offline finance works without any `.env` values.
 5. Run `npm ci` (preferred with lockfile) or `npm install`.
 6. Run `npm run asset:splash` only after changing the source Home SVG or launch color; identical input produces an identical PNG hash.
-7. Run `npm test` (58 suites / 402 tests verified on 2026-10-19).
+7. Run `npm test` (68 suites / 500 tests verified on 2026-10-29) and optionally `cd backend/moneymap-ai && npm test` (15 tests).
 8. Run `npx expo-doctor` and optionally `npx expo export --platform android --clear`.
 9. Start an emulator or connect an Android device with USB debugging, then run `npm run android` (first run performs a native dev-client build).
 
@@ -207,9 +209,9 @@ Verified on **Linux Mint 22.3 (Ubuntu 24.04 base)** without `sudo` for toolchain
 4. Install the generated internal APK, then use `npm start` for the Metro server.
 5. In a development client, select the green `http://localhost:8081` server row; release builds open the app directly without this developer-only picker.
 
-Never commit `.env`, signing keys, SQLCipher key material, PIN material, or API credentials. Store release credentials and the Gemini key in EAS Secrets.
+Never commit `.env`, `google-services.json`, signing keys, SQLCipher key material, PIN material, or API credentials. Store Android signing credentials in EAS Secrets, and keep `GEMINI_API_KEY` exclusively in Google Secret Manager on Cloud Run (`backend/moneymap-ai/README.md`).
 
-The SQLCipher key is created on-device and stored in SecureStore; it is never read from `.env`. Android automatic backup is disabled because restoring the encrypted database without its Keystore-held key would make the data unreadable. Task 12 will provide an explicit encrypted backup/restore format.
+The SQLCipher key is created on-device and stored in SecureStore; it is never read from `.env`. Android automatic backup is disabled because restoring the encrypted database without its Keystore-held key would make the data unreadable. User-initiated JSON backup v3 (with v2 compatibility) and CSV export are available in **Settings**.
 
 ## Local verification
 
@@ -223,7 +225,7 @@ npx expo export --platform android --clear
 npm audit --omit=dev --audit-level high
 ```
 
-Current reconciliation evidence (2026-09-27): 26 suites / 154 tests green; Expo export succeeded; Expo Doctor passed 17/18 checks and reported five Expo patch-level mismatches. A native Gradle build remains unverified on the reconciliation workstation because it supplied Node 24 and JDK 25 rather than the supported Node 22/JDK 21 baseline. Production dependency audit may report advisories; do not run `npm audit fix --force` (breaking). Re-check after reviewed dependency upgrades.
+Latest recorded reconciliation evidence (2026-10-29): **68 suites / 500 tests** green (plus 15 backend proxy tests in `backend/moneymap-ai/test/handler.test.cjs`). Earlier 2026-10-07 verification recorded 18/18 Expo Doctor checks, clean Android Hermes export (5.81 MB), and 53 production dependency advisories (32 high, 21 moderate, 0 critical); do not run `npm audit fix --force` (breaking). Re-check after reviewed dependency upgrades.
 
 For a native debug APK, run `npx expo prebuild --platform android --clean`, enter the generated `android` directory, and run `./gradlew :app:assembleDebug` on macOS/Linux or `.\gradlew.bat :app:assembleDebug` in PowerShell. Running the wrapper from its own directory avoids Windows wrapper working-directory surprises. During Gradle configuration, OP-SQLite should report that it is using SQLCipher and `prepareMoneyMapOpenSslJni` must run before the application JNI merge. Confirm the APK contains both `lib/<abi>/libop-sqlite.so` and `lib/<abi>/libcrypto.so`. Generated `android/` and `ios/` directories are ignored because Expo Continuous Native Generation recreates them from `app.json`.
 
@@ -242,7 +244,7 @@ For a native debug APK, run `npx expo prebuild --platform android --clean`, ente
 | `expo-constants:createExpoConfig` fails with `EPERM` under `node_modules` | A generated Expo Constants directory inherited an unreadable Windows ACL | Use the workspace task; its Gradle init script redirects only disposable Expo Constants output to a checkout-specific temp directory. |
 | Gradle selects the wrong Java | `JAVA_HOME` does not point to JDK 21 | Update `JAVA_HOME`, restart the terminal, and verify `java -version`. |
 | NativeWind styles are absent | Metro cache or CSS pipeline is stale | Stop Metro and run `npx expo start --dev-client --clear`. |
-| Buttons stretch or lose their intended shape under Fabric | A functional `Pressable` style callback is dropped by the active CSS interop path | Use the repository's deterministic static control styles; `uiFidelityStatic.test.ts` prevents this regression. |
+| Buttons stretch or lose their intended shape under Fabric | A functional `Pressable` style callback is dropped by the active CSS interop path | Use the repository's deterministic static control styles; `uiFidelityStatic.test.js` prevents this regression. |
 | Roboto flashes or the launch surface disappears too early | Native splash/font coordination is missing from the generated client | Confirm `expo-splash-screen` is installed and configured, then prebuild and rebuild the native client. |
 | Android reports `drawable/splashscreen_logo` missing | Splash configuration points to no raster image | Run `npm run asset:splash`, confirm `assets/splash-icon.png` exists, then prebuild again. |
 | Metro cannot resolve `react-native-css-interop/jsx-runtime` | NativeWind's runtime peer is missing or nested incorrectly | Run `npm ci`, confirm `react-native-css-interop@0.2.6` is a direct dependency, then clear Metro. |

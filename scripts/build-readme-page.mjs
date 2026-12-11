@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { readFile, writeFile } from 'fs/promises';
 import { resolve, dirname } from 'path';
-import { fileURLToPath } from 'url';
+import { fileURLToPath, pathToFileURL } from 'url';
 import { execFile } from 'child_process';
 import { promisify } from 'util';
 
@@ -96,6 +96,9 @@ function buildHtml(bodyContent) {
       border-left: 4px solid #0b6af2;
       color: #333;
     }
+    table { width: 100%; border-collapse: collapse; margin: 1.25rem 0; font-size: 0.95rem; }
+    th, td { border: 1px solid rgba(17, 17, 17, 0.14); padding: 0.55rem 0.75rem; text-align: left; vertical-align: top; }
+    th { background: #e8e7e5; font-weight: 600; }
     .hero {
       padding: 3rem 0 1.5rem;
       border-bottom: 1px solid rgba(17, 17, 17, 0.08);
@@ -120,7 +123,39 @@ function buildHtml(bodyContent) {
 </html>`;
 }
 
-function renderMarkdown(source, blobBase) {
+function parseTableRow(line) {
+  const trimmed = line.replace(/\t/g, '    ').trim().replace(/^\|/, '').replace(/\|$/, '');
+  const cells = [];
+  let current = '';
+  let inCode = false;
+  for (let idx = 0; idx < trimmed.length; idx += 1) {
+    const ch = trimmed[idx];
+    if (ch === '\\' && idx + 1 < trimmed.length && trimmed[idx + 1] === '|') {
+      current += '|';
+      idx += 1;
+      continue;
+    }
+    if (ch === '`') {
+      inCode = !inCode;
+      current += ch;
+      continue;
+    }
+    if (ch === '|' && !inCode) {
+      cells.push(current.trim());
+      current = '';
+      continue;
+    }
+    current += ch;
+  }
+  cells.push(current.trim());
+  return cells;
+}
+
+function isTableSeparator(line) {
+  return /^\|?\s*:?-{3,}:?\s*(\|\s*:?-{3,}:?\s*)*\|?$/.test(line.replace(/\t/g, '    ').trim()) && line.includes('|');
+}
+
+export function renderMarkdown(source, blobBase) {
   const lines = source.replace(/\r\n/g, '\n').split('\n');
   const html = [];
   let inCode = false;
@@ -143,7 +178,8 @@ function renderMarkdown(source, blobBase) {
     }
   };
 
-  for (const rawLine of lines) {
+  for (let i = 0; i < lines.length; i += 1) {
+    const rawLine = lines[i];
     const line = rawLine.replace(/\t/g, '    ');
     if (inCode) {
       if (line.trim().startsWith('```')) {
@@ -168,6 +204,27 @@ function renderMarkdown(source, blobBase) {
     if (!line.trim()) {
       closeParagraph();
       closeList();
+      continue;
+    }
+
+    if (line.includes('|') && i + 1 < lines.length && isTableSeparator(lines[i + 1])) {
+      closeParagraph();
+      closeList();
+      const headers = parseTableRow(line);
+      html.push('<table>');
+      html.push('  <thead>');
+      html.push(`    <tr>${headers.map((h) => `<th>${renderInlineMarkdown(h, blobBase)}</th>`).join('')}</tr>`);
+      html.push('  </thead>');
+      html.push('  <tbody>');
+      i += 2;
+      while (i < lines.length && lines[i].trim() && lines[i].includes('|')) {
+        const cells = parseTableRow(lines[i].replace(/\t/g, '    '));
+        html.push(`    <tr>${cells.map((c) => `<td>${renderInlineMarkdown(c, blobBase)}</td>`).join('')}</tr>`);
+        i += 1;
+      }
+      i -= 1;
+      html.push('  </tbody>');
+      html.push('</table>');
       continue;
     }
 
@@ -260,7 +317,9 @@ async function main() {
   console.log(`Wrote ${outputFile}`);
 }
 
-main().catch((error) => {
-  console.error(error);
-  process.exit(1);
-});
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  main().catch((error) => {
+    console.error(error);
+    process.exit(1);
+  });
+}
